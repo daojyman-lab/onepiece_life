@@ -1,59 +1,52 @@
-// tests/game/island-map.test.ts — 섬 지도(Kenney 타일) 만들기
+// tests/game/island-map.test.ts — 섬 지도(횡스크롤, Kenney Pixel Platformer 타일) 만들기
 import { describe, expect, it } from 'vitest';
-import { buildIslandMap, themeOf, type IslandMap } from '../../src/ui/map/islandMap';
+import { buildIslandMap, LAND_TOP, SEA_TOP, themeOf } from '../../src/ui/map/islandMap';
 import { mapViewOf, MARINE_BASE_PORTS } from '../../src/ui/map/mapView';
-import { SHEET_COLS } from '../../src/ui/map/tiles';
+import { SHEET_TILES } from '../../src/ui/map/tiles';
 import { SEAS } from '../../src/shared/data/seas';
 import { newLife5 } from '../../src/core/state';
 
 const ALL_PORTS = SEAS.flatMap((s) => s.ports);
-const g = (m: IslandMap, x: number, y: number) => m.ground[y * m.w + x];
 
-/** 시트 크기: 가로 칸 수 × 세로 칸 수 */
-const SHEET_TILES = { town: 12 * 11, urban: 27 * 18, sea: 7 };
-
-describe('섬 지도', () => {
+describe('섬 지도 (횡스크롤)', () => {
   it('같은 섬은 언제나 같은 지도, 다른 섬은 다른 지도', () => {
     const a = buildIslandMap({ island: '시럽 마을', base: false });
     expect(buildIslandMap({ island: '시럽 마을', base: false })).toEqual(a);
-    expect(buildIslandMap({ island: '로그타운', base: false }).over).not.toEqual(a.over);
+    expect(buildIslandMap({ island: '로그타운', base: false }).props).not.toEqual(a.props);
   });
 
-  it.each(ALL_PORTS)('%s: 가장자리는 바다, 잔교 끝은 바다에 닿고 모든 타일 번호가 시트 안에 있다', (island) => {
-    for (const base of [false, true]) {
-      const m = buildIslandMap({ island, base });
+  it.each(ALL_PORTS)('%s: 바다로 시작해 바다로 끝나고, 구역이 차례대로 놓인다', (island) => {
+    for (const base of [false, true]) for (const theme of ['temperate', 'snow', 'desert'] as const) {
+      const m = buildIslandMap({ island, base, theme });
+      expect(m.cols.length).toBe(m.w);
       expect(m.ground.length).toBe(m.w * m.h);
-      for (let x = 0; x < m.w; x++) { expect(g(m, x, 0)).toBe('sea'); }
-      for (let y = 0; y < m.h; y++) { expect(g(m, 0, y)).toBe('sea'); expect(g(m, m.w - 1, y)).toBe('sea'); }
-      // 주인공 자리: 광장 위, 잔교 위
-      expect(g(m, m.spots.town.x, m.spots.town.y)).toBe('plaza');
-      expect(g(m, m.spots.pier.x, m.spots.pier.y)).toBe('pier');
-      // 잔교는 땅에서 바다로 이어진다
-      const below = m.spots.pier.y + 1 < m.h ? g(m, m.spots.pier.x, m.spots.pier.y + 1) : 'sea';
-      expect(['sea', 'quay']).toContain(below);
-      for (const ref of [...m.floor, ...m.over]) {
-        if (!ref) continue;
-        expect(ref[1]).toBeGreaterThanOrEqual(0);
-        expect(ref[1]).toBeLessThan(SHEET_TILES[ref[0]]);
-        expect(SHEET_COLS[ref[0]]).toBeGreaterThan(0);
+      expect(m.cols[0].kind).toBe('sea');
+      expect(m.cols[m.w - 1].kind).toBe('sea');
+      // 왼쪽부터 숲 → 마을 → (기지) → 항구
+      expect(m.zones.map((z) => z.id)).toEqual(base ? ['woods', 'town', 'base', 'harbor'] : ['woods', 'town', 'harbor']);
+      for (let i = 1; i < m.zones.length; i++) expect(m.zones[i].x).toBeGreaterThanOrEqual(m.zones[i - 1].x + m.zones[i - 1].w);
+      // 주인공 자리: 광장은 뭍 위, 잔교 끝은 물 위의 널
+      expect(m.cols[m.spots.town.x].kind).toBe('harbor');
+      expect(m.cols[m.spots.pier.x].kind).toBe('pier');
+      expect(m.ground[m.spots.pier.row * m.w + m.spots.pier.x]).not.toBeNull();
+      expect(m.spots.town.row).toBe(LAND_TOP);
+      // 땅 위로 솟는 것(나무 · 문)은 하늘 안에 있고, 물 칸에는 수면 타일이 있다
+      for (let x = 0; x < m.w; x++) {
+        const c = m.cols[x];
+        if (c.kind === 'sea' || c.kind === 'pier') expect(m.ground[SEA_TOP * m.w + x]).not.toBeNull();
+        else expect(m.ground[c.top * m.w + x]).not.toBeNull();
       }
-      // 구역: 항구 · 마을 · 숲은 늘, 해군 기지는 있을 때만. 구역은 지도 안에 있다
-      const ids = m.zones.map((z) => z.id).sort();
-      expect(ids).toEqual(base ? ['base', 'harbor', 'town', 'woods'] : ['harbor', 'town', 'woods']);
-      for (const z of m.zones) {
-        expect(z.x).toBeGreaterThan(0); expect(z.y).toBeGreaterThan(0);
-        expect(z.x + z.w).toBeLessThan(m.w); expect(z.y + z.h).toBeLessThan(m.h);
+      for (const ref of [...m.ground, ...m.props]) {
+        if (ref === null) continue;
+        expect(ref).toBeGreaterThanOrEqual(0);
+        expect(ref).toBeLessThan(SHEET_TILES);
       }
-    }
-  });
-
-  it('해군 기지와 마을 집이 겹치지 않는다 (기지 땅 위에는 지붕이 기지 막사뿐)', () => {
-    for (const island of ALL_PORTS) {
-      const m = buildIslandMap({ island, base: true });
-      const b = m.zones.find((z) => z.id === 'base')!;
-      const t = m.zones.find((z) => z.id === 'town')!;
-      const overlap = b.x < t.x + t.w && t.x < b.x + b.w && b.y < t.y + t.h && t.y < b.y + b.h;
-      expect(overlap, island).toBe(false);
+      // 집은 마을 칸 안에, 문은 집 폭 안에
+      for (const hs of m.houses) {
+        for (let x = hs.x; x < hs.x + hs.w; x++) expect(m.cols[x].kind).toBe('town');
+        expect(hs.door).toBeGreaterThanOrEqual(0); expect(hs.door).toBeLessThan(hs.w);
+      }
+      expect(!!m.base).toBe(base);
     }
   });
 
