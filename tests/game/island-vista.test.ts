@@ -1,6 +1,7 @@
-// tests/game/island-vista.test.ts — 섬 풍경 픽셀 그림의 설계도
+// tests/game/island-vista.test.ts — 섬 풍경 픽셀 그림의 설계도와 그리기
 import { describe, expect, it } from 'vitest';
-import { buildVista, moodOf, VISTA_COLS } from '../../src/ui/vista/vista';
+import { buildVista, moodOf, BASE_SPAN, VISTA_W, type Mood } from '../../src/ui/vista/vista';
+import { buildLayers, renderFrame } from '../../src/ui/vista/scene';
 import { vistaViewOf, MARINE_BASE_PORTS } from '../../src/ui/vista/vistaView';
 import { ISLAND_CLIMATE } from '../../src/data/climates';
 import { SEAS } from '../../src/shared/data/seas';
@@ -32,19 +33,41 @@ describe('섬 풍경', () => {
     const climate = ISLAND_CLIMATE[island]?.name;
     for (const base of [false, true]) {
       const v = buildVista({ island, climate, base });
-      expect(v.tops).toHaveLength(VISTA_COLS);
-      const used = new Map<number, string>();
-      const claim = (x: number, who: string) => { expect(used.get(x), `${island} ${x}: ${who} / ${used.get(x)}`).toBeUndefined(); used.set(x, who); };
+      const spans: [number, number, string][] = [];
+      const claim = (a: number, b: number, who: string) => {
+        for (const [s, e, w] of spans) expect(b <= s || a >= e, `${island}: ${who} ${a}-${b} / ${w} ${s}-${e}`).toBe(true);
+        spans.push([a, b, who]);
+      };
+      const right = v.baseX !== null ? VISTA_W - BASE_SPAN : VISTA_W;
       for (const hs of v.houses) {
-        expect(hs.x).toBeGreaterThanOrEqual(v.landX);
-        expect(hs.x + hs.w).toBeLessThanOrEqual(v.base ? VISTA_COLS - 3 : VISTA_COLS);
-        for (let x = hs.x; x < hs.x + hs.w; x++) { claim(x, 'house'); expect(v.tops[x]).toBe(v.tops[hs.x]); }
+        const t = v.terraces.find((tr) => hs.x >= tr.x0 && hs.x + hs.w <= tr.x1);
+        expect(t, `${island}: 집이 한 단 위에 있다`).toBeDefined();
+        expect(hs.y).toBe(t!.y);
+        expect(hs.x + hs.w).toBeLessThanOrEqual(right);
+        claim(hs.x, hs.x + hs.w, 'house');
       }
-      for (const [x, big] of v.trees) for (const c of big ? [x - 1, x, x + 1] : [x]) {
-        expect(c).toBeGreaterThanOrEqual(v.landX); expect(c).toBeLessThan(VISTA_COLS);
-        claim(c, 'tree');
+      for (const tr of v.trees) {
+        expect(tr.x - tr.w / 2).toBeGreaterThanOrEqual(v.landX);
+        expect(tr.x + tr.w / 2).toBeLessThanOrEqual(right);
+        claim(tr.x - tr.w / 2, tr.x + tr.w / 2, tr.kind);
       }
-      if (v.base) for (let x = VISTA_COLS - 3; x < VISTA_COLS; x++) expect(used.get(x)).toBeUndefined();
+    }
+  });
+
+  it('분위기 아홉 가지 모두 그려지고, 빈 칸 없이 화면을 채운다', () => {
+    const climates: Record<Mood, string | undefined> = {
+      harbor: undefined, jungle: '태고의 밀림', snow: '겨울섬', desert: '가뭄에 마른 사막', blossom: '쇄국의 나라',
+      mist: '마의 삼각지대', sky: '하늘섬', undersea: '해저 만 미터', volcano: '불과 얼음의 섬',
+    };
+    for (const [mood, climate] of Object.entries(climates)) {
+      const v = buildVista({ island: '시럽 마을', climate, base: true, sailing: mood === 'harbor' });
+      expect(v.mood).toBe(mood);
+      const L = buildLayers(v);
+      const f = renderFrame(L, 0);
+      expect(f.data.every((px) => px !== 0), `${mood}: 투명한 칸이 남았다`).toBe(true);
+      // 움직이는 그림: 시간이 지나면 무언가 달라진다
+      const before = f.data.slice();
+      expect(renderFrame(L, 300).data.some((px, i) => px !== before[i]), `${mood}: 움직이지 않는다`).toBe(true);
     }
   });
 
