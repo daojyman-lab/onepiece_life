@@ -454,9 +454,7 @@ select:focus-visible, input:focus-visible { outline: 2px dashed var(--red); outl
 .battle-round .battle-prose-text { font-weight: bold; }
 @media (max-width: 760px) { .battle-log .battle-prose { font-size: 13px; line-height: 1.7; } }
 
-/* ---------- 섬 지도 (횡스크롤) ---------- */
-.map-frame { background: #2c170b; border: var(--px) solid var(--wood-dd); }
-.island-map { display: block; width: 100%; height: auto; image-rendering: pixelated; touch-action: pan-y; cursor: grab; }
-.island-map:active { cursor: grabbing; }
-.map-bar { margin-top: 6px; gap: 3px; flex-wrap: wrap; }
-@media (min-width: 761px) { .modal.map-modal { width: min(1100px, 96vw); } }
+/* ---------- 섬 풍경 ---------- */
+.vista-frame { background: var(--wood-dd); border: var(--px) solid var(--wood-dd); display: flex; justify-content: center; }
+.vista { display: block; max-width: 100%; image-rendering: pixelated; }
+@media (min-width: 761px) { .modal.vista-modal { width: min(1020px, 96vw); } }
