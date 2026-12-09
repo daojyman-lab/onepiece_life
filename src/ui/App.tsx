@@ -11,6 +11,7 @@ import { EndingModal } from './modals/EndingModal';
 import { FightModal } from './modals/FightModal';
 import { MenuModal } from './modals/MenuModal';
 import { NewsArchive } from './modals/NewsArchive';
+import { VistaModal } from './modals/VistaModal';
 import { Main } from './screens/Main';
 import { Start } from './screens/Start';
 
@@ -48,6 +49,7 @@ export function App() {
   if (!pendingView) {
     if (st.modal === 'codex') manage = <CodexModal meta={st.meta} />;
     else if (st.modal === 'menu') manage = <MenuModal />;
+    else if (st.modal === 'vista') manage = <VistaModal s={s} />;
     else if (st.modal === 'news') manage = <NewsArchive s={s} shownId={st.shownId} />;
   }
   return (

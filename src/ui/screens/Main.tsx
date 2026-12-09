@@ -109,6 +109,7 @@ function MobileMain({ s }: { s: Life5 }) {
         <span class="grow" />
         <SpeedButtons />
         <LeaveButton s={s} short />
+        <button class="btn small" onClick={() => actions.open('vista')} aria-label="섬 풍경">🏝</button>
         <button class="btn small" onClick={() => actions.open('menu')} aria-label="메뉴">☰</button>
       </header>
       <NewsStrip s={s} shownId={st.shownId} />
@@ -174,6 +175,7 @@ function TopBar({ s }: { s: Life5 }) {
       <SpeedButtons />
       <div class="row">
         <LeaveButton s={s} />
+        <button class="btn small" onClick={() => actions.open('vista')}>풍경</button>
         <button class="btn small" onClick={() => actions.open('codex')}>도감</button>
         <button class="btn small" onClick={() => actions.open('menu')}>메뉴</button>
       </div>

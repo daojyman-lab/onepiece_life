@@ -453,3 +453,8 @@ select:focus-visible, input:focus-visible { outline: 2px dashed var(--red); outl
 .battle-log .battle-round { padding: 5px; background: var(--paper-d); }
 .battle-round .battle-prose-text { font-weight: bold; }
 @media (max-width: 760px) { .battle-log .battle-prose { font-size: 13px; line-height: 1.7; } }
+
+/* ---------- 섬 풍경 ---------- */
+.vista-frame { background: var(--wood-dd); border: var(--px) solid var(--wood-dd); display: flex; justify-content: center; }
+.vista { display: block; max-width: 100%; image-rendering: pixelated; }
+@media (min-width: 761px) { .modal.vista-modal { width: min(1020px, 96vw); } }
