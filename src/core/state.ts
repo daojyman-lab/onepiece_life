@@ -1,3 +1,4 @@
+import { beginOrigin } from './origin';
 import { HOMETOWNS, ORPHAN_STORIES, SPECIES_NAMES } from '../shared/data/births';
 import { traitName } from './traits';
 import { pick, rngOf, weighted } from '../shared/core/rng';
@@ -102,6 +103,7 @@ export function newLife5(seed: number, opt: BirthOpt & { known?: readonly string
   const town = HOMETOWNS.find((t) => t.home === h.home && t.name === h.town);
   if (town) logSentences(s, `고향은 ${townLabel(h.home, h.town)}. ${town.text}`, 'heavy', 'world');
   introduceFamily(s);
+  beginOrigin(s);
   birthEdition(s);
   s.hero.standing = 'child';
   const first = weighted(r, TURNINGS.filter((t) => t.id.startsWith('kid_') && checkAll(s, t.when)), (t) => t.weight);

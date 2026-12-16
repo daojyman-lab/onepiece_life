@@ -1,3 +1,4 @@
+import { validOrigin } from './origin';
 import { VOWS } from '../data/vows';
 import { AMAZON_ROADS } from '../data/training-routes';
 // 저장 읽기: 저장해 둔 JSON을 인생 · 도감으로 되살린다. 옛 저장에 빠진 칸은 기본값으로 채운다.
@@ -87,6 +88,7 @@ export function normalizeLife5(x: unknown): Life5 | null {
   if (isObj(s.hero) && s.hero.bornWealth === undefined) s.hero = { ...s.hero, bornWealth: s.hero.wealth };
   for (const k of ['stats', 'hero', 'growth'] as const) s[k] = withDefaults(s[k] as Obj, def[k]);
   const life = s as unknown as Life5;
+  if (!validOrigin(life)) return null;
   const tick = worldTick(life);
   const validTick = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= tick;
   if (life.pending?.kind === 'door' && life.pending.openedTick !== undefined && !validTick(life.pending.openedTick)) return null;

@@ -109,6 +109,7 @@ export interface TimelineEntry {
 }
 
 export type Cond =
+  | { c: 'originHelp' }
   | { c: 'history'; id: WorldEventId; has: boolean }
   | { c: 'shipMemory'; stage: 'unnamed' | 'named' | 'farewell' }
   | { c: 'single' }
@@ -159,6 +160,7 @@ export type Cond =
   | { c: 'dream'; has: boolean; done?: boolean; is?: DreamId[]; years?: number };   // 꿈을 품었는가 (done: 이루었는가, is: 그 꿈인가, years: 품은 지 몇 해)
 
 export type Fx =
+  | { op: 'originChoice'; scene: string; index: number }
   | { op: 'nameShip'; name: string }
   | { op: 'repairShip'; mark: ShipRepair }
   | { op: 'partShip'; how: 'helm' | 'playground' | 'house' }
@@ -308,6 +310,7 @@ export interface DiscipleRecord {
   outcome?: 'duel' | 'reconciled' | 'reported';
 }
 export interface Life5 {
+  origin?: import('./origin').OriginStory;
   watchMeal?: {
     hullId: number; sailorId: string; sharedAt: number; stage: 'shared' | 'reserved' | 'passed' | 'closed';
     shelfSince?: number; originalCrew?: string[];

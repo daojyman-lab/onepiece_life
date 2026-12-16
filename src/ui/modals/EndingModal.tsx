@@ -26,6 +26,14 @@ export function EndingModal({ s, meta }: { s: Life5; meta: Meta5 }) {
         <div class="t11">{v.oneLine}</div>
       </div>
     ) },
+    ...(v.origin ? [{ key: 'origin', body: (
+      <div class="scene5">
+        <div class="t9 soft">고향 이야기 · {s.hero.town}</div>
+        <div class="t11"><b>{v.origin.title}</b></div>
+        {v.origin.lines.map((line, i) => <div key={i} class="t9" style={{ marginTop: 7 }}>{line}</div>)}
+        {v.origin.note && <div class="t9 soft" style={{ marginTop: 8 }}>{v.origin.note}</div>}
+      </div>
+    ) }] : []),
     { key: 'who', body: (
       <div class="scene5 center">
         <div class="t9 soft">어떤 사람이었나</div>

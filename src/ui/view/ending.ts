@@ -49,6 +49,7 @@ export function hallView(meta: Meta5): { name: string; persona: string; oneLine:
 }
 
 export interface EndingView {
+  origin: ReturnType<typeof buildEnding>['origin'];
   name: string; end: string;                         // '일흔두 살, 노환' 꼴
   persona: string; dream: string | null; onePiece: string; oneLine: string; remembered: string;
   canonWords: { who: string; line: string }[]; canonMoments: string[];
@@ -61,6 +62,7 @@ export function endingView(s: Life5, meta: Meta5): EndingView {
   const e = buildEnding(s, meta), r = e.record;
   return {
     name: fullName(s.hero).trim(), end: endWord(r.age, r.cause),
+    origin: e.origin,
     persona: e.persona, dream: e.dream, onePiece: e.onePiece, oneLine: e.oneLine, remembered: e.remembered,
     canonWords: e.canonWords, canonMoments: e.canonMoments,
     unchosen: e.unchosen, secret: e.secret, newCodex: e.newCodex,

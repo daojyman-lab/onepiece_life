@@ -1,3 +1,4 @@
+import { ORIGIN_TURNINGS } from './origins';
 // 모든 전환점. 파일 하나가 한 묶음이다. 묶음을 더하려면 아래 목록에 한 줄을 보탠다.
 import type { Cond, Fx, Turning } from '../../core/types';
 import { COASTAL_WORDS, INLAND_TOWNS, ISOLATED_TOWNS, SEA_STANDINGS, WORLD_GOV_WORDS } from '../landlocked';
@@ -98,6 +99,7 @@ const GROUPS: Turning[][] = [
   STYLE_TURNINGS,
   WEAPON_STORIES,
   LIFE_COURSE,
+  ORIGIN_TURNINGS,
   DISCIPLES,
   GRAND_LINE_TALES,
   LIFE_AT_SEA,

@@ -1,3 +1,4 @@
+import { progressOrigin } from './origin';
 // 한 해를 네 토막으로 나눈 진행. 토막마다 가치관이 정한 일을 하고, 그만큼 자란다.
 import { BRANCH_NAMES } from '../shared/data/skills';
 import { traitMastery, traitEffects, traitFactor, recordTraitEvent, nextTraitAwakening } from './traits';
@@ -88,6 +89,8 @@ export function stepPart(s: Life5, chosenActivity?: Activity): void {
   if (awakening && openTurning(s, TURNING_BY_ID[awakening])) return;
   if (chosenActivity) advanceRestingRival(s);
   if (!chosenActivity && (openChildhoodAndRival(s) || openRouteArrival(s))) return;
+  const originScene = chosenActivity ? null : progressOrigin(s);
+  if (originScene && openTurning(s, TURNING_BY_ID[originScene])) return;
   s.traitScene = [];
   delete s.traitSource;
   const r = rngOf(s.rng);

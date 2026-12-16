@@ -1,3 +1,4 @@
+import { originHelp } from './origin';
 // 조건 판정과 잠긴 이유. 조건은 값이다.
 import { single } from './rival-romance';
 import { hasTrait } from './traits';
@@ -43,6 +44,7 @@ export function check(s: Life5, c: Cond): boolean {
     }
     case 'anyOf': return c.conditions.some(option => check(s, option));
     case 'watchMeal': return watchMealReady(s, c.stage);
+    case 'originHelp': return originHelp(s);
     case 'ashore': return !s.passage;
     case 'disciple': return discipleReady(s, c.stage);
     case 'styleBond': return c.phase === 'new' ? !s.passage && !s.growth.styleBonds[c.style] && styleUsable(s, c.style) : styleBondReady(s, c.style, c.phase);
@@ -122,6 +124,7 @@ function reason(s: Life5, c: Cond): string {
     case 'defeatedFoe': return '함께할 상대의 이름을 확인할 수 없다';
     case 'anyOf': return '이 선택으로 이어지는 경험이 아직 없다';
     case 'watchMeal': return '이 배에서 함께 당직을 선 이력이 맞지 않는다';
+    case 'originHelp': return '고향에 있거나, 어린 시절 이야기를 나누고 지금도 가까운 가족이 있어야 한다';
     case 'ashore': return '항해를 마치고 뭍에 닿아야 한다';
     case 'disciple': return '그 제자와 쌓은 수련과 시간이 아직 이어지지 않았다';
     case 'styleBond': return '인연과 연습, 몸의 준비가 아직 맞지 않는다';

@@ -1,3 +1,4 @@
+import { originMemory, recordOriginChoice } from './origin';
 // 효과 적용. 효과는 값이고, 연산(op)마다 한 갈래씩 처리한다.
 import { traitFactor, hasTrait, recordTraitEvent, initializeTraits, tradeCost, traitMastery } from './traits';
 import { setDream } from './dreams';
@@ -107,6 +108,7 @@ export function fillText(s: Life5, text: string, discipleId?: string): string {
   if (text.includes('{child}')) vars.child = livingContact(s, { who: 'child' })?.name ?? '자식';
   if (text.includes('{spouse}')) vars.spouse = livingContact(s, { who: 'spouse' })?.name ?? '짝';
   if (text.includes('{lifeGuardMethod}')) vars.lifeGuardMethod = lifeGuardMethod(s);
+  if (text.includes('{originMemory}')) vars.originMemory = originMemory(s);
   if (text.includes('{lifeOutcome}')) vars.lifeOutcome = lifeOutcome(s);
   if (text.includes('{defeatedFoe}')) vars.defeatedFoe = FOES[s.defeatedFoe ?? '']?.name ?? '상대';
   if (text.includes('{disciple')) Object.assign(vars, discipleWords(s, discipleId));
@@ -216,6 +218,7 @@ function applyOne(s: Life5, e: Fx, context: { discipleId?: string }): void {
     case 'lifeMilitary':
       if (h.standing !== 'marine' && h.standing !== 'cp') applyOne(s, { op: 'standing', to: 'marine' }, context);
       return;
+    case 'originChoice': recordOriginChoice(s, e.scene, e.index); return;
     case 'lifeEvent': recordLifeEvent(s, e.id, e.actor); return;
     case 'lifeWait': waitForLifeEvidence(s, e.ready, e.otherwise); return;
     case 'base':

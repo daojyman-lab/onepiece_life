@@ -1,3 +1,4 @@
+import { originView } from '../../core/origin';
 // v5 본 화면: 데스크톱은 세 칸(인물 · 장면과 이야기 · 인연과 연표), 휴대폰(760px 이하)은 탭 넷. (v4 src/ui/screens/Main.tsx와 같은 마크업 · 클래스)
 import { stageName } from '../../core/stages';
 import { lifeProgress } from '../../core/life-story';
@@ -206,6 +207,7 @@ function TraitPicker({ s }: { s: Life5 }) {
 function Profile({ s }: { s: Life5 }) {
   const st = useStore();
   const p = profileView(s);
+  const origin = originView(s);
   const provisions = s.hero.provisions ?? 0;
   const at = shownAt(s, st.shownId);
   const age = at.age;
@@ -228,6 +230,11 @@ function Profile({ s }: { s: Life5 }) {
       <div class="stack" style={{ marginTop: 8 }}>
         <Styles s={s} disabled={!!s.pending || !s.hero.alive || !caughtUp(s, st.shownId)} />
         <div class="t9">{p.born}</div>
+        {origin && <details class="paper t9">
+          <summary>고향 이야기 · <b>{origin.title}</b></summary>
+          {origin.lines.map((line, i) => <div key={i} style={{ marginTop: 6 }}>{line}</div>)}
+          {origin.hint && <div class="soft" style={{ marginTop: 6 }}>{origin.hint}</div>}
+        </details>}
         {p.shipHistory.length > 0 && <details class="paper t9">
           <summary>배의 기록</summary>
           {p.shipHistory.map(hull => <div key={hull.id}><b>{hull.id}번째 배 · {hull.name}</b>

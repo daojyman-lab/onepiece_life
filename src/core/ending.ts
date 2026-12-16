@@ -1,3 +1,4 @@
+import { originView } from './origin';
 // 엔딩 자료 (설계 5.8): 끝난 인생에서 화면에 띄울 문장과 기록을 모은다. 화면은 만들지 않는다.
 // 가치관 점수(숫자)는 어떤 문장에도 넣지 않는다. 말로만 드러낸다.
 import { dreamLine, onePieceAnswer } from './dreams';
@@ -21,6 +22,7 @@ import { ageShort, ageWord } from './words';
 import type { Fx, Life5, Turning } from './types';
 
 export interface Ending5 {
+  origin: ReturnType<typeof originView>;
   persona: string;
   dream: string | null;                        // 꿈과 그 결말 한 줄 (꿈을 품지 않았으면 null)
   onePiece: string;                            // 마지막 질문 "너에게 원피스는 무엇이었나?"의 대답
@@ -138,6 +140,7 @@ function newCodexOf(s: Life5, meta: Meta5): string[] {
 export function buildEnding(s: Life5, meta: Meta5): Ending5 {
   const end = endOf(s);
   return {
+    origin: originView(s),
     persona: personaOf(s),
     dream: dreamLine(s),
     onePiece: onePieceAnswer(s, activeValue(s)),
