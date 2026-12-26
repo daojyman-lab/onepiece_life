@@ -1,0 +1,43 @@
+extends SceneTree
+const Reader=preload("res://archive_reader.gd")
+func _initialize():
+	var reader=Reader.new()
+	reader.load_catalog([],1)
+	assert(reader.pages[1].size()==Reader.Combat.CARDS.size())
+	for page in reader.pages.slice(1):
+		for line in page: assert(line.begins_with("미발견"))
+	var record={"hires":[0,42,62],"plays":{"베기":3},"decks":[["베기","베기"]],"reserve":[["엄호"]],"gift":"붉은 끈","items":{"gear":["무명 검"]},"fruits":{1:"mist"}}
+	var expired=Reader.new()
+	expired.load_catalog([{"pacts":["후유증"]}],1)
+	expired.filter_by(1,"저주")
+	assert(expired.filtered().size()==1 and "후유증" in expired.filtered()[0])
+	var stories=Reader.new()
+	var win={"win":true,"hires":[99],"profiles":{3:99},"conversations":{99:false}}
+	var loss={"win":false,"hires":[99],"conversations":{99:true}}
+	stories.load_catalog([win,win,loss],5)
+	assert("영입 3회" in stories.pages[5][0] and "후일담 1/2" in stories.pages[5][0])
+	assert("항해 레벨 13부터" in " ".join(stories.pages[1]))
+	loss.win=true
+	var complete=Reader.new()
+	complete.load_catalog([win,loss],5)
+	assert("후일담 2/2" in complete.pages[5][0])
+	var known=Reader.new()
+	known.load_catalog([record,record],1)
+	var cards=" ".join(known.pages[1])
+	assert("베기   ·   공격   ·   사용 6회" in cards and "엄호" in cards and "베기+" not in cards)
+	assert("붉은 끈" in known.pages[2][0] and "무명 검" in known.pages[3][0])
+	assert("해무 열매" in known.pages[4][0] and "불씨 열매" not in " ".join(known.pages[4]))
+	known.filter_by(1,"공격")
+	assert(known.filtered().size()==1 and "베기" in known.filtered()[0])
+	known.filter_by(2,"방어")
+	assert(known.filtered().all(func(line):return line.begins_with("미발견")))
+	known.select(5)
+	assert(known.filtered().size()==100)
+	known.filter_by(1,"항해사")
+	assert(known.filtered().size()==2)
+	known.filter_by(2,"격투가")
+	assert(known.filtered().size()==13)
+	known.select(4)
+	assert(known.visibility==0 and known.category=="" and known.filtered().size()==10)
+	print("PASS archive reader, partial discoveries, aggregate card uses and hidden identities")
+	quit()

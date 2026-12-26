@@ -1,0 +1,10 @@
+.godot/
+.engine/
+.godot-engine.zip
+.godot-check.log
+.godot-*.log
+/.*
+!/.gitignore
+/art/icons/*.png
+/art/terrain/*.png
+*.png.import
