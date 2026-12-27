@@ -48,6 +48,31 @@ describe('16비트 변환기', () => {
     expect(E.polyphonic(P, n, 40, 96, env, 0.1, 2).length).toBe(4);
   });
 
+  it('확률이 미리 차올라도 음의 시작은 시작점 봉우리에 둔다', () => {
+    const { n, P, env } = tables(3, [[1, 0.5, 60]]), a = Math.round(FPS);
+    for (let i = a - 6; i < a; i++) P.frames[i * KEYS + 60 - KEY0] = 0.6;
+    const out: Note[] = E.monophonic(P, n, 40, 86, env, 0.1);
+    expect(out.length).toBe(1);
+    expect(Math.abs(out[0].t - 1)).toBeLessThan(0.012);
+  });
+  it('어긋난 파트들을 한 격자에 모은다', () => {
+    const beats = Array.from({ length: 20 }, (_, i) => i * 0.5 - 0.2), off = (i: number, k: number) => Math.sin(i * 7 + k * 3) * 0.035;
+    const part = (k: number, m: number) => Array.from({ length: 16 }, (_, i) => ({ t: 0.3 + i * 0.5 + off(i, k), d: 0.4, m, vel: 1 }));
+    const q = E.quantize({ dur: 9, bpm: 120, beats, lead: part(1, 72), chord: part(2, 60), bass: part(3, 36), drums: part(4, 0).map(({ t }) => ({ t, kind: 'kick', vel: 1 })) });
+    for (let i = 0; i < 16; i++) for (const p of ['chord', 'bass', 'drums']) expect(q[p][i].t).toBe(q.lead[i].t);
+    expect(Math.abs(q.lead[3].t - 1.8)).toBeLessThan(0.02);
+    expect(q.beats[0]).toBeLessThanOrEqual(0);
+    for (const n of q.lead) expect(Math.min(...q.beats.map((b: number) => Math.abs(b - n.t)))).toBeLessThan(1e-6);
+  });
+  it('느리게 차오르는 악기도 같은 때에 들린다', () => {
+    const rise = Object.keys(E.INSTRUMENTS).map((name) => {
+      const y: Float32Array = E.render({ dur: 1, lead: [{ t: 0.3, d: 0.5, m: 60, vel: 1 }] }, 'lead', name), env: number[] = [];
+      for (let i = 0; i < 16000; i += 32) env.push(Math.max(...Array.from(y.slice(i, i + 200), Math.abs)));
+      return env.findIndex((v) => v > Math.max(...env) * 0.6) + 3;
+    });
+    for (const r of rise) expect(Math.abs(r - 300)).toBeLessThan(15);
+  });
+
   describe('파트별 채보', () => {
     const N = SR * 12;
     let score: any;

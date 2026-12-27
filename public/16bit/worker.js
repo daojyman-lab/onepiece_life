@@ -1,13 +1,16 @@
 'use strict';
 importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'engine.js', 'nets.js');
 
-let models = null, latest = 0, score = null;
+let models = null, latest = 0, raw = null, score = null;
 const CANCEL = {};
 onmessage = async ({ data }) => {
   const { id } = data;
   try {
-    if (data.load) { latest = id; score = null; await convert(data); }
-    else if (score && id === latest) for (const p of data.parts) sendPart(id, p, data.inst[p]);
+    if (data.load) { latest = id; raw = score = null; await convert(data); }
+    else if (score && id === latest) {
+      if (data.snap !== undefined) { score = data.snap ? Engine.quantize(raw) : raw; postMessage({ type: 'score', id, score }); }
+      for (const p of data.parts) sendPart(id, p, data.inst[p]);
+    }
     if (data.midi && score) { const m = Engine.toMidi(score, data.inst); postMessage({ type: 'midi', id, bytes: m }, [m.buffer]); }
   } catch (e) { if (e !== CANCEL) { if (e.message !== 'SILENT') console.error(e); postMessage({ type: 'error', id, message: e.message }); } }
 };
@@ -15,7 +18,7 @@ function sendPart(id, part, inst) {
   const pcm = Engine.render(score, part, inst);
   postMessage({ type: 'part', id, part, pcm }, [pcm.buffer]);
 }
-async function convert({ id, load: [l, r], inst }) {
+async function convert({ id, load: [l, r], inst, snap }) {
   // 새 곡이 들어오면 진행 중이던 변환을 멈춘다
   const say = (stage, p) => { if (id !== latest) throw CANCEL; postMessage({ type: 'progress', id, stage, p }); };
   say('AI 모델 준비하는 중 (처음 한 번, 45MB)', 0);
@@ -27,7 +30,8 @@ async function convert({ id, load: [l, r], inst }) {
   const stems = await Engine.separate(l, r, m.separateChunk, p => say('보컬·드럼·베이스·반주로 나누는 중' + slow, p));
   const sheet = await Engine.transcribe(stems, m.pitch, p => say('파트별로 MIDI 악보 만드는 중', p));
   say('슈퍼패미컴 악기로 연주하는 중', .1);
-  score = sheet;
+  raw = sheet;
+  score = snap ? Engine.quantize(raw) : raw;
   const voice = Engine.brr(stems.vocals);
   postMessage({ type: 'score', id, score, voice }, [voice.buffer]);
   for (const p of ['lead', 'chord', 'bass', 'drums']) sendPart(id, p, inst[p]);

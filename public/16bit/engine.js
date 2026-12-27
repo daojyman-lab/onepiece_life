@@ -105,6 +105,15 @@ function monophonic({ frames, onsets }, n, lo, hi, env, ref) {
   const path = new Uint8Array(n);
   let q = cur.indexOf(Math.max(...cur));
   for (let t = n - 1; t >= 0; t--) { path[t] = q; q = back[t * (N + 1) + q]; }
+  // 확률표는 실제 소리보다 몇 프레임 먼저 차오른다. 음의 시작은 시작점 확률의 봉우리로, 없으면 세기가 다 오른 때로 잡는다.
+  const attack = (t, e, p) => {
+    const i = k => k * KEYS + off + p - 1, end = Math.min(e, t + 11);
+    let best = -1, full = 0;
+    for (let k = Math.max(0, t - 2); k < end; k++) { if (onsets[i(k)] > (best < 0 ? .25 : onsets[i(best)])) best = k; full = Math.max(full, frames[i(k)]); }
+    if (best >= 0) return best;
+    for (let k = t; k < end; k++) if (frames[i(k)] >= full * .8) return k;
+    return t;
+  };
   const notes = [];
   for (let t = 0; t < n;) {
     const p = path[t];
@@ -112,7 +121,9 @@ function monophonic({ frames, onsets }, n, lo, hi, env, ref) {
     const on = k => k < n ? onsets[k * KEYS + off + p - 1] : 0;
     let e = t + 1;
     while (e < n && path[e] === p && !(e - t >= 7 && on(e) > .5 && on(e) >= on(e - 1) && on(e) > on(e + 1))) e++;
-    if (e - t >= 5) notes.push({ t: t / FPS, d: (e - t) / FPS, m: lo + p - 1, vel: loudness(env, ref, t, e) });
+    const a = attack(t, e, p), last = notes[notes.length - 1];
+    if (last && last.t + last.d > a / FPS) last.d = a / FPS - last.t;
+    if (e - a >= 4) notes.push({ t: a / FPS, d: (e - a) / FPS, m: lo + p - 1, vel: loudness(env, ref, t, e) });
     t = e;
   }
   return notes;
@@ -208,7 +219,8 @@ function findTempo(flux) {
     if (i >= 0) { on[i] = Math.max(0, env[i] - acc / (2 * R + 1)); sq += on[i] ** 2; }
   }
   const sd = Math.sqrt(sq / n);
-  if (sd < 1e-4) return 120;
+  const steady = p => Array.from({ length: Math.ceil(n / p) + 2 }, (_, i) => i * p / FPS);
+  if (sd < 1e-4) return { bpm: 120, beats: steady(FPS / 2) };
   const ac = lag => { let s = 0; for (let i = lag; i < n; i++) s += on[i] * on[i - lag]; return s / Math.max(1, n - lag) / sd / sd; };
   const lags = Array.from({ length: Math.ceil(FPS * 2) + 4 }, (_, i) => i ? ac(i) : 0);
   let best = -1, period = FPS / 2;
@@ -225,11 +237,48 @@ function findTempo(flux) {
   }
   let end = n - 1;
   for (let i = Math.max(0, n - Math.round(period)); i < n; i++) if (score[i] > score[end]) end = i;
-  const gaps = [];
-  for (let i = end; i >= 0 && from[i] >= 0; i = from[i]) gaps.push(i - from[i]);
-  if (!gaps.length) return 60 * FPS / period;
-  const med = percentile(gaps, .5), near = gaps.filter(g => Math.abs(g - med) <= med * .08);
-  return 60 * FPS * near.length / near.reduce((a, b) => a + b, 0);
+  const raw = [];
+  for (let i = end; i >= 0; i = from[i]) raw.push(i);
+  raw.reverse();
+  if (raw.length < 3) return { bpm: 60 * FPS / period, beats: steady(period) };
+  const gaps = raw.slice(1).map((v, i) => v - raw[i]), med = percentile(gaps, .5), near = gaps.filter(g => Math.abs(g - med) <= med * .08);
+  const gap = near.reduce((a, b) => a + b, 0) / near.length;
+  // 앞뒤 4박에 직선을 맞춰 프레임 단위의 떨림을 없앤다
+  const beats = raw.map((_, i) => {
+    const lo = Math.max(0, i - 4), hi = Math.min(raw.length - 1, i + 4), c = (lo + hi) / 2;
+    let sy = 0, sxy = 0, sxx = 0;
+    for (let k = lo; k <= hi; k++) { sy += raw[k]; sxy += (k - c) * raw[k]; sxx += (k - c) ** 2; }
+    return (sy / (hi - lo + 1) + sxy / sxx * (i - c)) / FPS;
+  });
+  while (beats[0] > 0) beats.unshift(beats[0] - gap / FPS);
+  while (beats[beats.length - 1] <= n / FPS) beats.push(beats[beats.length - 1] + gap / FPS);
+  return { bpm: 60 * FPS / gap, beats };
+}
+// 초 ↔ 박 위치 (박 사이는 직선으로 잇는다)
+function toBeat(beats, t) { let a = 0, b = beats.length - 2; while (a < b) { const c = (a + b + 1) >> 1; if (beats[c] <= t) a = c; else b = c - 1; } return a + (t - beats[a]) / (beats[a + 1] - beats[a]); }
+function toTime(beats, x) { const i = clamp(Math.floor(x), 0, beats.length - 2); return beats[i] + (x - i) * (beats[i + 1] - beats[i]); }
+
+// 모든 파트를 같은 격자(16분음표, 셋잇단이 더 맞으면 셋잇단)에 놓아 악기끼리 박자를 맞춘다
+function quantize(score) {
+  const all = [...score.drums, ...score.drums, ...score.lead, ...score.chord, ...score.bass].map(n => toBeat(score.beats, n.t));
+  const fit = div => { let c = 0, s = 0; for (const x of all) { c += Math.cos(2 * Math.PI * x * div); s += Math.sin(2 * Math.PI * x * div); } return { div, r: Math.hypot(c, s) / Math.max(1, all.length), shift: Math.atan2(s, c) / (2 * Math.PI) / div }; };
+  let grid = fit(4);
+  for (const div of [3, 6]) { const g = fit(div); if (g.r > grid.r + .1) grid = g; }
+  const { div, shift } = grid, cell = t => Math.round((toBeat(score.beats, t) - shift) * div), time = c => Math.max(0, toTime(score.beats, c / div + shift));
+  const snap = (notes, mono) => {
+    const slots = new Map();
+    for (const n of notes) {
+      const a = cell(n.t), key = `${a}/${mono ? '' : n.m ?? n.kind}`, old = slots.get(key), b = n.d === undefined ? a : Math.max(a + 1, cell(n.t + n.d));
+      if (!old || (n.d ?? n.vel) > (old.n.d ?? old.n.vel)) slots.set(key, { n, a, b }); // 같은 칸에 겹치면 더 긴(드럼은 더 센) 쪽만
+    }
+    const list = [...slots.values()].sort((p, q) => p.a - q.a), next = new Map();
+    for (let i = list.length - 1; i >= 0; i--) { const o = list[i], k = mono ? 0 : o.n.m; if (next.has(k)) o.b = Math.min(o.b, next.get(k)); next.set(k, o.a); }
+    return list.map(({ n, a, b }) => { const t = time(a); return n.d === undefined ? { ...n, t } : { ...n, t, d: Math.min(score.dur, time(b)) - t }; }).filter(n => n.t < score.dur && (n.d === undefined || n.d > .02));
+  };
+  // 박 위치를 격자에 맞춰 옮겨 두면 MIDI에서도 음표가 마디선에 놓인다
+  const gap = score.beats[1] - score.beats[0], beats = [score.beats[0] - gap, ...score.beats].map((_, i, a) => toTime(a, i + shift));
+  if (beats[1] <= 0) beats.shift();
+  return { ...score, beats, lead: snap(score.lead, true), chord: snap(score.chord), bass: snap(score.bass, true), drums: snap(score.drums) };
 }
 function findDrums(flux) {
   const { low, mid, high, tail, n } = flux, sum = new Float32Array(n), hits = [];
@@ -263,14 +312,14 @@ async function transcribe(stems, pitch, progress = () => {}) {
   const hasVoice = lead.reduce((s, x) => s + x.d, 0) > 3;
   let chord = await run('other', .66, P => polyphonic(P, n, 40, 96, env.other, ref.other, hasVoice ? 4 : 5));
   if (!hasVoice) { const s = skyline(chord); lead = s.lead; chord = s.rest; }
-  return { dur: mix.length / SR, bpm: findTempo(fluxes(mix)), hasVoice, lead, chord, bass, drums: active('drums') ? findDrums(fluxes(stems.drums)) : [] };
+  return { dur: mix.length / SR, ...findTempo(fluxes(active('drums') ? stems.drums : mix)), hasVoice, lead, chord, bass, drums: active('drums') ? findDrums(fluxes(stems.drums)) : [] };
 }
 
 /* ---------- MIDI 파일 ---------- */
 const PROGRAM = { flute: 73, trumpet: 56, oboe: 68, synth: 80, strings: 48, piano: 0, harp: 46, organ: 19, guitar: 24, slap: 36, finger: 33 };
 const DRUM_KEY = { kick: 36, snare: 38, hat: 42 };
 function toMidi(score, inst) {
-  const PPQ = 480, tick = s => Math.max(0, Math.round(s * score.bpm / 60 * PPQ)), be = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * (n - 1 - i))) & 255);
+  const PPQ = 480, tick = s => Math.max(0, Math.round(toBeat(score.beats, s) * PPQ)), be = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * (n - 1 - i))) & 255);
   const vlq = v => { const o = [v & 127]; while (v >>= 7) o.unshift(v & 127 | 128); return o; };
   const ascii = s => [...s].map(c => c.charCodeAt(0)), chunk = (id, d) => [...ascii(id), ...be(d.length, 4)].concat(d);
   const meta = (type, d) => [0, 255, type, ...vlq(d.length), ...d];
@@ -283,9 +332,11 @@ function toMidi(score, inst) {
     for (const [t, , ...b] of ev) { d.push(...vlq(t - last), ...b); last = t; }
     return chunk('MTrk', d.concat(meta(47, [])));
   };
+  // 박마다 빠르기를 적어 악보의 마디선과 실제 연주 시각을 함께 맞춘다
+  const tempo = score.beats.slice(1).flatMap((b, i) => { const m = meta(81, be(Math.round((b - score.beats[i]) * 1e6), 3)); return i ? [...vlq(PPQ), ...m.slice(1)] : m; });
   const parts = [
     chunk('MThd', [...be(1, 2), ...be(5, 2), ...be(PPQ, 2)]),
-    chunk('MTrk', [...meta(81, be(Math.round(60e6 / score.bpm), 3)), ...meta(88, [4, 2, 24, 8]), ...meta(47, [])]),
+    chunk('MTrk', [...meta(88, [4, 2, 24, 8]), ...tempo, ...meta(47, [])]),
     track('Melody', 0, PROGRAM[inst.lead], score.lead), track('Chords', 1, PROGRAM[inst.chord], score.chord), track('Bass', 2, PROGRAM[inst.bass], score.bass),
     track('Drums', 9, null, score.drums.map(d => ({ t: d.t, d: .06, m: DRUM_KEY[d.kind], vel: d.vel }))),
   ];
@@ -346,12 +397,12 @@ function sampleFor(name, m) {
   while (P > 16 && hz(root + 3) * P > OUT) P /= 2;
   const rate = hz(root) * P, unit = Math.max(16, P), start = Math.ceil(I.sec * rate / unit) * unit, len = start + I.loop * P, x = new Float32Array(len);
   const top = Math.min(P / 2 - 1, Math.floor(10000 / hz(root)), 48), sines = I.chorus ? [-1, 0, 1] : [0];
-  for (let h = 1; h <= Math.max(1, top); h++) sines.forEach((c, v) => {
-    const w = 2 * Math.PI * h / P * (1 + c / I.loop), ph = v * 2.1 * h;
+  for (let h = 1; h <= Math.max(1, top); h++) sines.forEach(c => {
+    const w = 2 * Math.PI * h / P * (1 + c / I.loop), spread = h * 2.4, ph = c < 0 ? spread : c > 0 ? Math.PI - spread : 0; // 좌우 위상의 합을 π로 두면 겹쳐도 음량이 출렁이지 않는다
     let a = 0, da = 0;
     for (let i = 0; i < len; i++) {
       if (i % 32 === 0) { a = I.amp(h, Math.min(i, start) / rate); da = i < start ? (I.amp(h, Math.min(i + 32, start) / rate) - a) / 32 : 0; }
-      x[i] += (a + da * (i % 32)) * Math.sin(w * i + ph);
+      x[i] += (c ? .5 : 1) * (a + da * (i % 32)) * Math.sin(w * i + ph);
     }
   });
   let peak = 0;
@@ -375,10 +426,23 @@ const GAUSS = (() => {
   for (let i = 0; i < 256; i++) { const f = i / 256, w = [f + 1, f, f - 1, f - 2].map(d => Math.exp(-d * d / .8)), s = w[0] + w[1] + w[2] + w[3]; for (let k = 0; k < 4; k++) g[i * 4 + k] = w[k] / s; }
   return g;
 })();
+// 소리가 다 차오르기까지 걸리는 시간. 그만큼 먼저 울려야 현악과 피아노가 같은 박에 들린다.
+const delays = new Map();
+function attackDelay(name) {
+  if (!delays.has(name)) {
+    delays.set(name, 0);
+    const y = playNotes([{ t: 0, d: .5, m: 60, vel: 1 }], name, OUT / 2), env = [];
+    for (let i = 0; i < y.length; i += 32) { let m = 0; for (let k = i; k < Math.min(y.length, i + 200); k++) m = Math.max(m, Math.abs(y[k])); env.push(m); }
+    const early = Math.max(...env.slice(0, 200)); // 0.2초 안의 최고치 기준
+    delays.set(name, Math.max(0, env.findIndex(v => v > early * .6) + 3) / 1000);
+  }
+  return delays.get(name);
+}
 function playNotes(notes, name, N) {
+  const early = attackDelay(name);
   const out = new Float32Array(N), I = INSTRUMENTS[name], [att, tau, sus, rel] = I.env;
   for (const n of notes) {
-    const s = sampleFor(name, n.m), { data, start, len } = s, loop = len - start, begin = Math.round(n.t * OUT), body = Math.round(n.d * OUT), end = Math.min(N - begin, body + Math.ceil(rel * OUT));
+    const s = sampleFor(name, n.m), { data, start, len } = s, loop = len - start, begin = Math.max(0, Math.round((n.t - early) * OUT)), body = Math.round(n.d * OUT), end = Math.min(N - begin, body + Math.ceil(rel * OUT));
     const inc = hz(n.m) * s.P / OUT, a = att * OUT, fall = Math.exp(-1 / (tau * OUT));
     let pos = 0, dec = 1;
     for (let i = 0; i < end; i++) {
@@ -421,4 +485,4 @@ function render(score, part, instrument) {
   return y;
 }
 
-globalThis.Engine = { OUT, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, toMidi, brr, render };
+globalThis.Engine = { OUT, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, toMidi, brr, render };

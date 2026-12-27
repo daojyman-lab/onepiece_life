@@ -60,6 +60,8 @@ canvas{display:block;width:100%;height:220px;image-rendering:pixelated}
 .mix{display:grid;gap:8px}
 .row{display:grid;grid-template-columns:14px 5.4em minmax(0,1fr) 9.5em;align-items:center;gap:10px;min-height:38px}
 .row select{font:inherit;color:inherit;width:100%;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.snap{display:inline-flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer}
+.snap input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
 .save{display:flex;gap:8px;margin-top:20px}
 .btn.alt{background:transparent;color:var(--ink)}
 .btn.alt:hover:not(:disabled){background:var(--shell-hi)}
@@ -111,6 +113,7 @@ footer p+p{margin-top:6px}
     <div class="below">
       <h2>악기와 소리 크기</h2>
       <div class="mix" id="mix"></div>
+      <label class="snap"><input type="checkbox" id="snap" checked> 악기들을 같은 박자에 맞추기</label>
       <div class="save">
         <button type="button" class="btn" id="save">WAV로 저장</button>
         <button type="button" class="btn alt" id="midi">MIDI로 저장</button>
@@ -183,7 +186,7 @@ function boot() {
   worker.onmessage = ({ data: d }) => {
     if (d.id !== job || !song) return;
     if (d.type === 'progress') status(d.stage, d.p);
-    else if (d.type === 'score') { song.score = d.score; song.dur = d.score.dur; song.voice = toBuffer(d.voice, VOICE); song.parts = {}; }
+    else if (d.type === 'score') { song.score = d.score; song.dur = d.score.dur; song.parts ||= {}; if (d.voice) song.voice = toBuffer(d.voice, VOICE); else show(); }
     else if (d.type === 'part') { song.parts[d.part] = toBuffer(d.pcm, OUT); if (!$('deck').hidden && playing) { stop(); start(); } }
     else if (d.type === 'done') { status(''); show(); }
     else if (d.type === 'midi') saveFile(new Blob([d.bytes], { type: 'audio/midi' }), '.mid');
@@ -209,7 +212,7 @@ async function begin(name, getBytes) {
     const l = audio.getChannelData(0).slice(), r = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0).slice();
     song = { name, dur: audio.duration };
     offset = 0;
-    worker.postMessage({ id, load: [l, r], inst }, [l.buffer, r.buffer]);
+    worker.postMessage({ id, load: [l, r], inst, snap: $('snap').checked }, [l.buffer, r.buffer]);
   } catch (e) { if (id === job) fail(e); }
 }
 function openFile(f) {
@@ -341,6 +344,7 @@ function saveFile(blob, ext) {
   a.href = href; a.download = `${song.name.replace(/\.[^.]*$/, '')} (16bit)${ext}`; a.click();
   setTimeout(() => URL.revokeObjectURL(href), 60000);
 }
+$('snap').onchange = e => { if (song && song.score) worker.postMessage({ id: job, parts: ['lead', 'chord', 'bass', 'drums'], inst, snap: e.target.checked }); };
 $('midi').onclick = () => worker.postMessage({ id: job, parts: [], midi: true, inst });
 $('save').onclick = async () => {
   const id = job;
