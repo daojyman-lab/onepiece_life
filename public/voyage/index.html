@@ -93,7 +93,7 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-	</head>
+	<link rel="manifest" href="./voyage.webmanifest"><meta name="theme-color" content="#091221"></head>
 	<body>
 		<canvas id="canvas">
 			Your browser does not support the canvas tag.
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2780528,"index.wasm":43699190},"focusCanvas":true,"gdextensionLibs":[]};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3401856,"index.wasm":43699190},"focusCanvas":true,"gdextensionLibs":[]};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -215,7 +215,59 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 }());
 		</script>
-	</body>
+	<style>
+#sail-menu{display:none}
+@media (pointer:coarse) and (max-width:1400px){
+ #sail-menu{position:fixed;z-index:100;top:0;right:0;display:flex;align-items:center;gap:10px;font:16px system-ui;color:#fff5ce}
+ #sail-menu button{appearance:none;background:#102842;border:2px solid #ffda82;font:bold 16px system-ui;color:#ffda82;padding:10px 14px;touch-action:manipulation}
+ #sail-menu p,#sail-menu h1,#sail-menu #install,#sail-menu #apk{display:none}
+ #sail-menu #expand{font-size:22px;line-height:24px;padding:5px 9px}
+ #sail-menu #expand span{display:none}
+ @media (orientation:landscape){
+  :fullscreen #sail-menu{display:none}
+  @media (display-mode:fullscreen),(display-mode:standalone){#sail-menu{display:none}}
+ }
+ @media (orientation:portrait){
+  #sail-menu{inset:0;background:#091221;justify-content:center;flex-direction:column;text-align:center;padding:18px}
+  #sail-menu h1,#sail-menu p,#sail-menu #expand span,#sail-menu #install{display:block}
+  #sail-menu #apk{display:block;color:#ffda82;text-underline-offset:4px;padding:12px;font-weight:bold}
+  #sail-menu p{line-height:1.6;margin:4px 0 16px}
+  #sail-menu #expand{display:flex;gap:10px;align-items:center;padding:14px 20px;font-size:18px}
+  #sail-menu h1{margin:0;font-size:28px}
+  #sail-menu h1:before{content:"";display:block;width:96px;height:96px;background:url(./sail-192.png) center/cover;margin:0 auto 18px;image-rendering:pixelated}
+  @media (display-mode:fullscreen),(display-mode:standalone){#sail-menu #install{display:none}}
+ }
+}
+#sail-note{position:fixed;z-index:110;bottom:8%;left:50%;transform:translateX(-50%);background:#102842;color:white;padding:14px;width:max-content;max-width:80%;text-align:center;font:16px system-ui;pointer-events:none}
+</style>
+<div id="sail-menu">
+<h1>항해록</h1><p>휴대폰을 가로로 돌리거나<br>전체화면으로 시작하세요.</p>
+<button id="expand" aria-label="전체화면으로 시작">⛶ <span>전체화면으로 시작</span></button>
+<button id="install">홈 화면에 설치</button>
+<a id="apk" href="./voyage.apk" download>안드로이드 APK 다운로드 · 55 MB</a>
+</div>
+<div id="sail-note" role="status" hidden></div>
+<script>
+(()=>{
+ let promptEvent, timer
+ const note=document.querySelector("#sail-note")
+ window.addEventListener("resize",()=>{if(innerWidth>innerHeight)note.hidden=true})
+ const advise=msg=>{clearTimeout(timer);note.textContent=msg;note.hidden=false;timer=setTimeout(()=>note.hidden=true,6500)}
+ window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();promptEvent=event})
+ document.querySelector("#install").onclick=async()=>{
+   if(!promptEvent)return advise("Android Chrome에서 ⋮ → 홈 화면에 추가 → 설치를 선택하세요.")
+   await promptEvent.prompt();promptEvent=null
+ }
+ document.querySelector("#expand").onclick=async()=>{
+   try{
+    if(!document.fullscreenElement)await document.documentElement.requestFullscreen({navigationUI:"hide"})
+    try{await screen.orientation.lock("landscape")}catch{if(innerWidth<innerHeight)advise("휴대폰을 가로로 돌려 주세요.")}
+    document.getElementById("canvas").focus()
+   }catch{advise("Chrome에서 열고 ⋮ → 홈 화면에 추가 → 설치를 선택하세요.")}
+ }
+})()
+</script>
+</body>
 </html>
 
 
