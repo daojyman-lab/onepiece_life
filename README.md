@@ -25,14 +25,21 @@ npm run simulate5 -- 10 random
 
 ### 유튜브 링크 쓰기
 
-공개 사이트에서는 유튜브 공식 플레이어로 영상을 재생하면서 탭 소리를 녹음한다. 곡 길이만큼 걸리고 컴퓨터의 크롬·엣지에서만 된다. 외부 재생을 막은 영상은 쓸 수 없다. 내 컴퓨터에서 켜면 [yt-dlp](https://github.com/yt-dlp/yt-dlp)로 기다리지 않고 가져온다.
+공개 사이트는 두 가지 방법으로 유튜브 링크를 변환한다.
+
+- **녹음:** 준비 없이 된다. 유튜브 공식 플레이어로 재생하면서 탭 소리를 녹음하므로 곡 길이만큼 걸리고, 컴퓨터의 크롬·엣지에서만 되며, 외부 재생을 막은 영상은 쓸 수 없다.
+- **바로 가져오기:** 내 컴퓨터에 도우미를 켜 두면 [yt-dlp](https://github.com/yt-dlp/yt-dlp)로 곧바로 가져온다. [Node.js](https://nodejs.org) 22 이상과 [Python](https://www.python.org)이 필요하다.
 
 ```bash
+git clone https://github.com/daojyman-lab/onepiece_life.git   # 처음 한 번
+cd onepiece_life
 pip install -U "yt-dlp[default]"   # 처음 한 번, 유튜브가 안 될 때도 다시 실행
-npm run music                      # http://127.0.0.1:8016/ 을 연다
+npm run music                      # 쓸 때마다. 이 창을 켜 둔다
 ```
 
-이 컴퓨터에서만 접속되며, `npm ci` 없이 Node.js 22 이상만 있으면 된다. 직접 만들었거나 사용 허락을 받은 음악에만 쓴다.
+그다음 터미널에 나온 [공개 사이트 주소](https://daojyman-lab.github.io/onepiece_life/16bit/#helper)를 같은 컴퓨터에서 연다. 브라우저가 로컬 네트워크 접근을 물으면 허용한다. 사파리에서는 터미널에 함께 나온 `http://127.0.0.1:8016/`을 쓴다.
+
+도우미는 켜 둔 컴퓨터에서만 접속되고, 공개 사이트 외의 웹사이트가 부르면 거절한다. 직접 만들었거나 사용 허락을 받은 음악에만 쓴다.
 
 ## 폴더
 

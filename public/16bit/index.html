@@ -74,7 +74,7 @@ canvas{display:block;width:100%;height:220px;image-rendering:pixelated}
 .row{display:grid;grid-template-columns:14px 5.4em minmax(0,1fr) 9.5em;align-items:center;gap:10px;min-height:38px}
 .row select{font:inherit;color:inherit;width:100%;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
 .options{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:16px}
-.snap{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.snap{display:inline-flex;vertical-align:middle;align-items:center;gap:8px;cursor:pointer}
 .snap input[type=number]{width:4.6em;font:inherit;padding:4px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
 .snap input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--ink)}
 .save{display:flex;gap:8px;margin-top:20px}
@@ -109,7 +109,8 @@ footer p+p{margin-top:6px}
       <input id="url" type="url" inputmode="url" required aria-label="오디오 파일 주소" placeholder="https://…">
       <button class="btn">주소로 변환</button>
     </form>
-    <p class="hint"><span id="urlhint">오디오 파일로 바로 연결되는 주소를 넣으세요. 유튜브 링크는 영상을 한 번 재생하면서 녹음하므로 곡 길이만큼 걸리고, 컴퓨터의 크롬이나 엣지에서만 됩니다. <a href="https://github.com/daojyman-lab/onepiece_life#유튜브-링크-쓰기">기다리지 않고 가져오는 방법</a></span></p>
+    <p class="hint" id="urlhint">오디오 파일로 바로 연결되는 주소나 유튜브 링크를 넣으세요. 유튜브는 재생하면서 녹음하므로 곡 길이만큼 걸리고, 컴퓨터의 크롬이나 엣지에서만 됩니다.</p>
+    <p class="hint" id="helperrow"><label class="snap"><input type="checkbox" id="helper"> 유튜브를 녹음 없이 바로 가져오기</label> (<a href="https://github.com/daojyman-lab/onepiece_life#유튜브-링크-쓰기">내 컴퓨터에 도우미를 켜야 합니다</a>)</p>
 
     <fieldset id="sounds">
       <legend>사운드 고르기</legend>
@@ -291,12 +292,16 @@ function openFile(f) {
 }
 const STREAMING = /(^|\.)(spotify\.com|soundcloud\.com|melon\.com|genie\.co\.kr|music\.apple\.com|tiktok\.com|instagram\.com)$/;
 const YOUTUBE = /(^|\.)(youtube\.com|youtu\.be)$/, LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
-if (LOCAL) $('urlhint').textContent = '유튜브 링크나, 오디오 파일로 바로 연결되는 주소를 넣으세요.';
+if (LOCAL) { $('urlhint').textContent = '유튜브 링크나, 오디오 파일로 바로 연결되는 주소를 넣으세요.'; $('helperrow').hidden = true; }
+// 도우미를 켠 사람만 쓰는 설정. 도우미가 알려 주는 #helper 주소로 들어오면 저절로 켜진다.
+const HELPER = LOCAL ? '' : 'http://127.0.0.1:8016';
+try { if (location.hash === '#helper') localStorage.setItem('16bit-helper', '1'); $('helper').checked = localStorage.getItem('16bit-helper') === '1'; } catch { $('helper').checked = location.hash === '#helper'; }
+$('helper').onchange = e => { try { localStorage.setItem('16bit-helper', e.target.checked ? '1' : ''); } catch {} };
 // 유튜브는 내 컴퓨터에서 켠 tools/16bit/local.mjs가 yt-dlp로 가져온다
 async function fromYoutube(u) {
   let res;
-  try { res = await fetch('/api/youtube', { method: 'POST', headers: { 'x-16bit': '1' }, body: u.href, signal: (fetching = new AbortController()).signal }); }
-  catch { throw new UserError('변환기 프로그램에 연결할 수 없습니다. 터미널에서 npm run music 이 켜져 있는지 확인해 주세요.'); }
+  try { res = await fetch(`${HELPER}/api/youtube`, { method: 'POST', headers: { 'x-16bit': '1' }, body: u.href, signal: (fetching = new AbortController()).signal }); }
+  catch { throw new UserError(LOCAL ? '도우미에 연결할 수 없습니다. 터미널에서 npm run music 이 켜져 있는지 확인해 주세요.' : '내 컴퓨터의 도우미에 연결할 수 없습니다. npm run music 이 켜져 있는지, 브라우저가 로컬 네트워크 접근을 물었을 때 허용했는지 확인해 주세요. 도우미 없이 쓰려면 ‘바로 가져오기’를 끄세요.'); }
   if (!res.ok) { const e = await res.json().catch(() => null); throw new UserError(e ? e.message : '유튜브 링크를 쓰려면 터미널에서 npm run music 으로 켜 주세요.'); }
   if (!/^audio\//.test(res.headers.get('content-type'))) throw new UserError('유튜브 링크를 쓰려면 터미널에서 npm run music 으로 켜 주세요.');
   return { name: decodeURIComponent(res.headers.get('x-title')), bytes: await res.arrayBuffer() };
@@ -398,7 +403,7 @@ $('urlform').onsubmit = e => {
   begin(name, async () => {
     if (!/^https?:$/.test(u.protocol)) throw new UserError('http나 https로 시작하는 주소를 넣어 주세요.');
     if (YOUTUBE.test(u.hostname)) {
-      if (!LOCAL) return recordYoutube(u);
+      if (!LOCAL && !$('helper').checked) return recordYoutube(u);
       status('유튜브에서 가져오는 중');
       return fromYoutube(u);
     }

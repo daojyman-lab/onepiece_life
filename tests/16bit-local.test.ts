@@ -28,6 +28,18 @@ describe('유튜브 로컬 서버', () => {
     expect((await res.json()).message).toContain('비공개');
     expect(explain('[download] x does not pass filter (duration<=480), skipping ..')).toContain('8분');
   });
+  it('공개 사이트에서만 부를 수 있다', async () => {
+    const base = await open(fake(WRITE)), site = 'https://daojyman-lab.github.io', url = 'https://youtu.be/dQw4w9WgXcQ';
+    const pre = await fetch(`${base}/api/youtube`, { method: 'OPTIONS', headers: { origin: site, 'access-control-request-method': 'POST' } });
+    expect([pre.status, pre.headers.get('access-control-allow-origin'), pre.headers.get('access-control-allow-private-network')]).toEqual([204, site, 'true']);
+    const ok = await ask(base, url, { 'x-16bit': '1', origin: site });
+    expect([ok.status, ok.headers.get('access-control-expose-headers')]).toEqual([200, 'x-title']);
+    for (const origin of ['https://evil.com', 'null', 'https://daojyman-lab.github.io.evil.com']) {
+      const no = await ask(base, url, { 'x-16bit': '1', origin });
+      expect([no.status, no.headers.get('access-control-allow-origin')]).toEqual([403, null]);
+      expect((await fetch(`${base}/api/youtube`, { method: 'OPTIONS', headers: { origin } })).status).toBe(403);
+    }
+  });
   it('다른 사이트의 요청과 폴더 밖 파일은 막는다', async () => {
     const base = await open(fake(WRITE));
     expect((await ask(base, 'https://youtu.be/dQw4w9WgXcQ', {})).status).toBe(403);
