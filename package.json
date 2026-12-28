@@ -11,6 +11,7 @@
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "music": "node tools/16bit/local.mjs",
     "simulate5": "vite-node tools/simulate5.ts"
   },
   "dependencies": {

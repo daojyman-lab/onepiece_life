@@ -23,6 +23,17 @@ npm run simulate5 -- 10 random
 
 `public/16bit/`는 게임과 별개인 정적 페이지다. 노래를 파트별로 나눠 MIDI로 옮기고 슈퍼패미컴풍 가상악기로 연주한다. `npm run dev` 뒤 `http://127.0.0.1:5173/16bit/index.html`에서 연다. 배포하면 `/16bit/`에 올라간다. 모델과 라이브러리 출처는 [SOURCES.md](public/16bit/SOURCES.md)에 있다.
 
+### 유튜브 링크 쓰기
+
+공개 사이트는 프로그램을 실행할 수 없어 유튜브 링크를 가져오지 못한다. 내 컴퓨터에서 켜면 [yt-dlp](https://github.com/yt-dlp/yt-dlp)로 가져온다.
+
+```bash
+pip install -U "yt-dlp[default]"   # 처음 한 번, 유튜브가 안 될 때도 다시 실행
+npm run music                      # http://127.0.0.1:8016/ 을 연다
+```
+
+이 컴퓨터에서만 접속되며, `npm ci` 없이 Node.js 22 이상만 있으면 된다. 직접 만들었거나 사용 허락을 받은 음악에만 쓴다.
+
 ## 폴더
 
 | 경로 | 역할 |

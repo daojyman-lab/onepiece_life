@@ -72,6 +72,70 @@ async function separate(L, R, runNets, progress = () => {}) {
   return { vocals: stems[0], drums: stems[1], bass: stems[2], other: stems[3] };
 }
 
+/* ---------- 노래 멜로디 (SwiftF0) ---------- */
+const VR = 16000, VHOP = VR / 1000 * 16; // 16kHz, 16ms 간격
+function resample(x) { // 22.05kHz → 16kHz, 창을 씌운 sinc
+  const UP = 320, DOWN = 441, H = 24, cut = VR / SR * .96, y = new Float32Array(Math.floor(x.length * UP / DOWN)), taps = [];
+  for (let p = 0; p < UP; p++) {
+    const w = Float64Array.from({ length: 2 * H }, (_, i) => { const d = i - H + 1 - p / UP; return (d ? Math.sin(Math.PI * d * cut) / (Math.PI * d) : cut) * (.5 + .5 * Math.cos(Math.PI * d / (H + 1))); });
+    taps.push(w);
+  }
+  for (let i = 0; i < y.length; i++) { const at = i * DOWN, k = Math.floor(at / UP), w = taps[at % UP]; let s = 0; for (let j = 0; j < 2 * H; j++) s += w[j] * (x[k - H + 1 + j] || 0); y[i] = s; }
+  return y;
+}
+// 해상도가 다른 세 스펙트럼을 로그 주파수 128칸으로 모은다 (프레임 × 128 × 3)
+function multiSpectra(audio, model) {
+  const x = resample(audio), frames = Math.max(1, Math.floor(x.length / VHOP)), BINS = 128, spectra = new Float32Array(frames * BINS * 3);
+  for (let c = 0; c < 3; c++) {
+    const win = model[`window${c}`].data, n = win.length, fft = makeFFT(n), index = model[`bank${c}/index`].data, value = model[`bank${c}/value`].data, eps = model.eps.data[c];
+    const re = new Float64Array(n), im = new Float64Array(n), mag = new Float64Array(n / 2 + 1), sum = new Float64Array(BINS);
+    for (let t = 0; t < frames; t++) {
+      const s = t * VHOP - n / 2;
+      for (let i = 0; i < n; i++) { re[i] = (x[s + i] || 0) * win[i]; im[i] = 0; }
+      fft(re, im);
+      for (let k = 0; k <= n / 2; k++) mag[k] = Math.hypot(re[k], im[k]);
+      sum.fill(0);
+      for (let i = 0; i < index.length; i++) sum[index[i] % BINS] += mag[Math.floor(index[i] / BINS)] * value[i];
+      for (let b = 0; b < BINS; b++) spectra[(t * BINS + b) * 3 + c] = Math.log(sum[b] + eps);
+    }
+  }
+  return { spectra, frames };
+}
+// 음높이 곡선을 음표로: 조율을 맞추고, 비브라토와 미끄러짐에 흔들리지 않는 계단을 비터비로 찾는다
+function singingNotes({ hz: f, conf }, env, ref) {
+  const LO = 38, N = 49, SWITCH = 2, n = f.length, FR = VHOP / VR, midi = Float32Array.from(f, v => 69 + 12 * Math.log2(v / 440));
+  const loud = t => env[Math.min(env.length - 1, Math.round(t * FR * FPS))], on = t => conf[t] >= .5 && loud(t) > ref * .1;
+  let c = 0, s = 0;
+  for (let t = 0; t < n; t++) if (on(t)) { c += conf[t] * Math.cos(2 * Math.PI * midi[t]); s += conf[t] * Math.sin(2 * Math.PI * midi[t]); }
+  const tune = Math.atan2(s, c) / (2 * Math.PI), back = new Uint8Array(n * (N + 1));
+  let cur = new Float32Array(N + 1), nx = new Float32Array(N + 1);
+  for (let t = 0; t < n; t++) {
+    let top = 0;
+    const voiced = on(t);
+    for (let q = 1; q <= N; q++) if (cur[q] > cur[top]) top = q;
+    for (let q = 0; q <= N; q++) {
+      const stay = cur[q] >= cur[top] - SWITCH, gain = q ? (voiced ? 1 - 1.2 * Math.min(1, (midi[t] - tune - LO - q + 1) ** 2) : 0) : (voiced ? 0 : .6);
+      back[t * (N + 1) + q] = stay ? q : top;
+      nx[q] = (stay ? cur[q] : cur[top] - SWITCH) + gain;
+    }
+    [cur, nx] = [nx, cur];
+  }
+  const path = new Uint8Array(n);
+  let q = cur.indexOf(Math.max(...cur));
+  for (let t = n - 1; t >= 0; t--) { path[t] = q; q = back[t * (N + 1) + q]; }
+  const notes = [];
+  for (let t = 0; t < n;) {
+    if (!path[t]) { t++; continue; }
+    let e = t + 1;
+    // 같은 음이라도 소리가 잠깐 꺼졌다 다시 커지면 새 음으로 끊는다
+    const again = k => k - t >= 6 && loud(k) > 2 * Math.min(loud(k - 1), loud(k - 2), loud(k - 3), loud(k - 4)) && loud(k) >= loud(k - 1);
+    while (e < n && path[e] === path[t] && !again(e)) e++;
+    if (e - t >= 4) notes.push({ t: t * FR, d: (e - t) * FR, m: LO + path[t] - 1, vel: loudness(env, ref, Math.floor(t * FR * FPS), Math.ceil(e * FR * FPS)) });
+    t = e;
+  }
+  return notes;
+}
+
 /* ---------- 채보 후처리 ----------
    입력은 Basic Pitch의 확률표(프레임 × 88건반, 0 = A0) */
 const KEY0 = 21, KEYS = 88;
@@ -87,7 +151,7 @@ function gate(P, env, ref) {
 }
 const loudness = (env, ref, a, b) => { let m = 0; for (let t = a; t < b; t++) m = Math.max(m, env[t] || 0); return clamp(.45 + .55 * m / ref, .45, 1); };
 
-// 한 번에 한 음만 내는 파트(보컬·베이스): 가장 그럴듯한 선율 하나를 비터비로 고른다
+// 한 번에 한 음만 내는 파트(베이스): 가장 그럴듯한 선율 하나를 비터비로 고른다
 function monophonic({ frames, onsets }, n, lo, hi, env, ref) {
   const N = hi - lo + 1, REST = .28, SWITCH = 1.2, off = lo - KEY0, back = new Uint8Array(n * (N + 1));
   let cur = new Float32Array(N + 1), nx = new Float32Array(N + 1);
@@ -300,14 +364,14 @@ function findDrums(flux) {
 }
 
 /* ---------- 분리된 파트 → 악보 ---------- */
-async function transcribe(stems, pitch, progress = () => {}) {
+async function transcribe(stems, { pitch, melody }, progress = () => {}) {
   const n = Math.floor(stems.vocals.length / HOP) + 1, mix = new Float32Array(stems.vocals.length), env = {}, ref = {};
   for (const k in stems) { env[k] = envelope(stems[k]); ref[k] = percentile(env[k], .95); for (let i = 0; i < mix.length; i++) mix[i] += stems[k][i]; }
   const total = percentile(envelope(mix), .95);
   if (total < 2e-4) throw new Error('SILENT');
   const active = k => ref[k] > total * .08; // 새어 들어온 소리뿐인 파트는 비워 둔다
   const run = async (k, from, make) => { if (!active(k)) return []; const P = await pitch(stems[k], p => progress(from + p * .33)); gate(P, env[k], ref[k]); return make(P); };
-  let lead = await run('vocals', 0, P => monophonic(P, n, 40, 86, env.vocals, ref.vocals));
+  let lead = active('vocals') ? singingNotes(await melody(stems.vocals, p => progress(p * .33)), env.vocals, ref.vocals) : [];
   const bass = await run('bass', .33, P => monophonic(P, n, 26, 60, env.bass, ref.bass));
   const hasVoice = lead.reduce((s, x) => s + x.d, 0) > 3;
   let chord = await run('other', .66, P => polyphonic(P, n, 40, 96, env.other, ref.other, hasVoice ? 4 : 5));
@@ -593,4 +657,4 @@ function render(score, part, instrument) {
   return y;
 }
 
-globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };
+globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, resample, multiSpectra, singingNotes, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };

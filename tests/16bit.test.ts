@@ -120,7 +120,7 @@ describe('16비트 변환기', () => {
       }
       for (let i = 0; i < N; i++) other[i] = 0.1 * Math.sin((2 * Math.PI * 440 * i) / SR);
       const pitch = async () => tables(12, [[1, 2, 69], [1, 2, 60], [4, 2, 71], [4, 2, 55]]).P;
-      score = await E.transcribe({ vocals: new Float32Array(N), drums, bass: new Float32Array(N), other }, pitch);
+      score = await E.transcribe({ vocals: new Float32Array(N), drums, bass: new Float32Array(N), other }, { pitch });
     });
     it('노래가 없으면 반주의 윗선율을 멜로디로 쓴다', () => {
       expect(score.hasVoice).toBe(false);
@@ -136,7 +136,7 @@ describe('16비트 변환기', () => {
     });
     it('무음은 거절한다', async () => {
       const z = () => new Float32Array(SR);
-      await expect(E.transcribe({ vocals: z(), drums: z(), bass: z(), other: z() }, null)).rejects.toThrow('SILENT');
+      await expect(E.transcribe({ vocals: z(), drums: z(), bass: z(), other: z() }, {})).rejects.toThrow('SILENT');
     });
     it('규격에 맞는 MIDI를 쓴다', () => {
       const b: Uint8Array = E.toMidi(score, { lead: 'flute', chord: 'strings', bass: 'slap' }), v = new DataView(b.buffer);
@@ -165,5 +165,30 @@ describe('16비트 변환기', () => {
     x.forEach((v, i) => { s += v * v; e += (v - y[i]) ** 2; });
     expect(10 * Math.log10(s / e)).toBeGreaterThan(20);
     expect(e).toBeGreaterThan(0);
+  });
+});
+
+describe('노래 멜로디', () => {
+  const curve = (sec: number, f: (t: number) => number | null) => {
+    const n = Math.round(sec / 0.016), hz_ = new Float32Array(n), conf = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const m = f(i * 0.016); hz_[i] = m === null ? 100 : hz(m); conf[i] = m === null ? 0.1 : 0.9; }
+    return { hz: hz_, conf };
+  };
+  it('비브라토와 미끄러짐을 한 음으로, 어긋난 조율도 맞게 적는다', () => {
+    const f = (t: number) => (t < 0.5 ? null : t < 1.5 ? 60.3 + 0.4 * Math.sin(2 * Math.PI * 5.5 * t) : t < 2.5 ? 64.3 - 4 * Math.exp(-(t - 1.5) / 0.02) : null);
+    const out: Note[] = E.singingNotes(curve(3, f), new Float32Array(300).fill(0.1), 0.1);
+    expect(out.map((n) => n.m)).toEqual([60, 64]);
+    expect(Math.abs(out[0].t - 0.5)).toBeLessThan(0.04);
+    expect(Math.abs(out[1].t - 1.5)).toBeLessThan(0.06);
+  });
+  it('조용한 구간의 음은 버린다', () => {
+    const env = new Float32Array(300).fill(0.1).fill(0.002, 130);
+    const out: Note[] = E.singingNotes(curve(3, () => 60), env, 0.1);
+    expect(out.length).toBe(1);
+    expect(out[0].t + out[0].d).toBeLessThan(1.7);
+  });
+  it('16kHz로 바꿔도 소리가 그대로다', () => {
+    const y: Float32Array = E.resample(Float32Array.from({ length: SR }, (_, i) => Math.sin((2 * Math.PI * 1000 * i) / SR)));
+    for (let i = 100; i < 15900; i++) expect(Math.abs(y[i] - Math.sin((2 * Math.PI * 1000 * i) / 16000))).toBeLessThan(0.01);
   });
 });
