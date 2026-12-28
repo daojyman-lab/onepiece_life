@@ -167,14 +167,15 @@ footer p+p{margin-top:6px}
 const $ = id => document.getElementById(id);
 const IN = 44100, OUT = 32000, VOICE = 22050, PUMP = 8000, MAX_SEC = 480, MAX_BYTES = 200 * 1024 * 1024;
 const NAMES = { flute: '플루트', trumpet: '트럼펫', oboe: '오보에', synth: '신스', strings: '현악 합주', piano: '피아노', harp: '하프', organ: '오르간', guitar: '기타', slap: '슬랩 베이스', finger: '핑거 베이스',
-  hpiano: '하우스 피아노', horgan: '하우스 오르간', saw: '톱니 스탭', pluck: '플럭', pulse: '펄스 리드', bell: '벨', fmbass: 'FM 베이스', organbass: '오르간 베이스' };
-const HOUSE = ['hpiano', 'horgan', 'saw', 'pluck', 'pulse', 'bell', 'fmbass', 'organbass'];
+  hpiano: '하우스 피아노', horgan: '하우스 오르간', saw: '톱니 스탭', pluck: '플럭', pulse: '펄스 리드', bell: '벨', fmbass: 'FM 베이스', organbass: '오르간 베이스',
+  sfc: '게임 드럼', k909: '909 단단함', k808: '808 깊음', k707: '707 짧음', lofi: '로파이', hard: '레이브' };
+const HOUSE = ['hpiano', 'horgan', 'saw', 'pluck', 'pulse', 'bell', 'fmbass', 'organbass', 'k909', 'k808', 'k707', 'lofi', 'hard'];
 // [열쇠, 이름, 색, 기본 크기, 고를 수 있는 악기(첫 번째가 기본)]
 const PARTS = [
   ['lead', '멜로디', '--red', 80, ['flute', 'trumpet', 'oboe', 'synth', 'strings', 'piano', 'harp', 'pluck', 'pulse', 'bell', 'saw', 'hpiano']],
   ['chord', '반주', '--yellow', 70, ['strings', 'piano', 'harp', 'guitar', 'organ', 'synth', 'saw', 'hpiano', 'horgan', 'pluck']],
   ['bass', '베이스', '--green', 75, ['slap', 'finger', 'synth', 'fmbass', 'organbass']],
-  ['drums', '드럼', '--blue', 65],
+  ['drums', '드럼', '--blue', 65, ['sfc', 'k909', 'k808', 'k707', 'lofi', 'hard']],
   ['echo', '울림', '--soft', 35],
   ['pump', '펌핑', '--soft', 0],
   ['voice', '목소리', '--ink', 0],
@@ -182,7 +183,7 @@ const PARTS = [
 // 사운드를 고르면 함께 바뀌는 값
 const SOUNDS = {
   sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false, fast: false },
-  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true, fast: true },
+  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'k909' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true, fast: true },
 };
 let worker = null, ctx = null, graph = null, sources = [], playing = false, startedAt = 0, offset = 0;
 let job = 0, song = null, fetching = null; // song: {name, dur, score, voice, parts: {lead, chord, bass, drums}}
@@ -197,7 +198,7 @@ for (const [key, label, color, level, choices] of PARTS) {
   input.oninput = () => { levels[key] = +input.value; if (graph) graph.set(levels); };
   if (choices) {
     const s = document.createElement('select');
-    s.setAttribute('aria-label', `${label} 악기`);
+    s.setAttribute('aria-label', key === 'drums' ? '드럼 종류' : `${label} 악기`);
     for (const [title, house] of [['슈퍼패미컴', false], ['레트로 하우스', true]]) {
       const group = document.createElement('optgroup');
       group.label = title;
@@ -418,7 +419,7 @@ function build(c) {
   bus.connect(c.destination);
   // 피드백 지연 + 고역 감쇠로 슈퍼패미컴 DSP 에코를 흉내 낸다
   const send = c.createGain(), delay = c.createDelay(1), fb = c.createGain(), lp = c.createBiquadFilter(), echo = c.createGain();
-  const house = inst.drums === 'house';
+  const house = sound() === 'house';
   delay.delayTime.value = house ? Math.min(.9, 45 / song.score.bpm) : .144; // 하우스는 점8분음표에 맞춘 딜레이
   fb.gain.value = .45; lp.type = 'lowpass'; lp.frequency.value = house ? 6500 : 3800;
   const duck = c.createGain(), pump = c.createBufferSource(), depth = c.createGain();
