@@ -25,7 +25,7 @@ npm run simulate5 -- 10 random
 
 ### 유튜브 링크 쓰기
 
-공개 사이트는 프로그램을 실행할 수 없어 유튜브 링크를 가져오지 못한다. 내 컴퓨터에서 켜면 [yt-dlp](https://github.com/yt-dlp/yt-dlp)로 가져온다.
+공개 사이트에서는 유튜브 공식 플레이어로 영상을 재생하면서 탭 소리를 녹음한다. 곡 길이만큼 걸리고 컴퓨터의 크롬·엣지에서만 된다. 외부 재생을 막은 영상은 쓸 수 없다. 내 컴퓨터에서 켜면 [yt-dlp](https://github.com/yt-dlp/yt-dlp)로 기다리지 않고 가져온다.
 
 ```bash
 pip install -U "yt-dlp[default]"   # 처음 한 번, 유튜브가 안 될 때도 다시 실행
