@@ -43,7 +43,7 @@ button:disabled{cursor:default;opacity:.5}
 
 fieldset{border:0;padding:0;margin:20px 0 0;min-width:0}
 legend{font:700 16px/1.4 var(--pixel);padding:0;margin-bottom:10px}
-.sounds{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sounds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .sounds label{position:relative;border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--shell)}
 .sounds input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .sounds b,.sounds span{display:block}
@@ -72,6 +72,7 @@ canvas{display:block;width:100%;height:220px;image-rendering:pixelated}
 .below{margin-top:24px}
 .mix{display:grid;gap:8px}
 .row{display:grid;grid-template-columns:14px 5.4em minmax(0,1fr) 9.5em;align-items:center;gap:10px;min-height:38px}
+.row[hidden]{display:none}
 .row select{font:inherit;color:inherit;width:100%;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
 .options{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:16px}
 .snap{display:inline-flex;vertical-align:middle;align-items:center;gap:8px;cursor:pointer}
@@ -90,6 +91,7 @@ footer p+p{margin-top:6px}
   h1{font-size:27px}
   .slot{padding:14px}
   .row{grid-template-columns:14px 4em minmax(0,1fr) 7.6em;gap:8px}
+  .sounds{grid-template-columns:1fr}
   .save .btn{flex:1}
   .transport{flex-wrap:wrap}
   .transport input{order:3;flex-basis:100%}
@@ -100,7 +102,7 @@ footer p+p{margin-top:6px}
 <body>
 <main>
   <h1>16비트 음악 변환기</h1>
-  <p class="lead">AI가 노래를 보컬·반주·베이스·드럼으로 나누고 MIDI 악보로 옮기면, 슈퍼패미컴이나 레트로 하우스풍 가상악기가 다시 연주합니다.</p>
+  <p class="lead">AI가 노래를 보컬·반주·베이스·드럼으로 나누고 MIDI 악보로 옮기면, 슈퍼패미컴, 레트로 하우스, 일렉트로풍 가상악기가 다시 연주합니다.</p>
 
   <section class="slot" aria-label="음악 넣기">
     <button type="button" class="drop" id="drop"><b>음악 파일 넣기</b><span>눌러서 고르거나 끌어다 놓으세요 · MP3, WAV, M4A, OGG, FLAC · 8분까지</span></button>
@@ -117,6 +119,7 @@ footer p+p{margin-top:6px}
       <div class="sounds">
         <label><input type="radio" name="sound" value="sfc" checked><b>슈퍼패미컴</b><span>둥글고 아련한 90년대 게임 음악</span></label>
         <label><input type="radio" name="sound" value="house"><b>레트로 하우스</b><span>4박 킥, 잘게 썬 화음, 밝은 신스</span></label>
+        <label><input type="radio" name="sound" value="bright"><b>벅찬 일렉트로</b><span>반짝이는 분산화음, 몰아치는 전개</span></label>
       </div>
     </fieldset>
 
@@ -144,8 +147,9 @@ footer p+p{margin-top:6px}
       <div class="mix" id="mix"></div>
       <div class="options" id="options">
         <label class="snap"><input type="checkbox" id="snap" checked> 악기들을 같은 박자에 맞추기</label>
-        <label class="snap"><input type="checkbox" id="beat"> 4박 킥 비트로 바꾸기</label>
+        <label class="snap"><input type="checkbox" id="beat"> <span id="beatname">4박 킥 비트로 바꾸기</span></label>
         <label class="snap"><input type="checkbox" id="chop"> 화음 잘게 썰기</label>
+        <label class="snap"><input type="checkbox" id="build"> 잔잔하다가 터지는 전개</label>
         <span class="snap"><label class="snap"><input type="checkbox" id="fast"> 빠르기 바꾸기</label><input type="number" id="bpm" min="60" max="180" step="1" value="125" inputmode="numeric" aria-label="바꿀 빠르기"> BPM</span>
       </div>
       <div class="save">
@@ -167,13 +171,14 @@ footer p+p{margin-top:6px}
 const $ = id => document.getElementById(id);
 const IN = 44100, OUT = 32000, VOICE = 22050, PUMP = 8000, MAX_SEC = 480, MAX_BYTES = 200 * 1024 * 1024;
 const NAMES = { flute: '플루트', trumpet: '트럼펫', oboe: '오보에', synth: '신스', strings: '현악 합주', piano: '피아노', harp: '하프', organ: '오르간', guitar: '기타', slap: '슬랩 베이스', finger: '핑거 베이스',
-  hpiano: '하우스 피아노', horgan: '하우스 오르간', saw: '톱니 스탭', pluck: '플럭', pulse: '펄스 리드', bell: '벨', fmbass: 'FM 베이스', organbass: '오르간 베이스',
+  hpiano: '하우스 피아노', horgan: '하우스 오르간', saw: '톱니 스탭', pluck: '플럭', pulse: '펄스 리드', bell: '벨', anthem: '넓은 리드', glow: '넓은 패드', fmbass: 'FM 베이스', organbass: '오르간 베이스',
   sfc: '게임 드럼', k909: '909 단단함', k808: '808 깊음', k707: '707 짧음', lofi: '로파이', hard: '레이브' };
-const HOUSE = ['hpiano', 'horgan', 'saw', 'pluck', 'pulse', 'bell', 'fmbass', 'organbass', 'k909', 'k808', 'k707', 'lofi', 'hard'];
+const HOUSE = ['hpiano', 'horgan', 'saw', 'pluck', 'pulse', 'bell', 'anthem', 'glow', 'fmbass', 'organbass', 'k909', 'k808', 'k707', 'lofi', 'hard'];
 // [열쇠, 이름, 색, 기본 크기, 고를 수 있는 악기(첫 번째가 기본)]
 const PARTS = [
-  ['lead', '멜로디', '--red', 80, ['flute', 'trumpet', 'oboe', 'synth', 'strings', 'piano', 'harp', 'pluck', 'pulse', 'bell', 'saw', 'hpiano']],
-  ['chord', '반주', '--yellow', 70, ['strings', 'piano', 'harp', 'guitar', 'organ', 'synth', 'saw', 'hpiano', 'horgan', 'pluck']],
+  ['lead', '멜로디', '--red', 80, ['flute', 'trumpet', 'oboe', 'synth', 'strings', 'piano', 'harp', 'anthem', 'pluck', 'pulse', 'bell', 'saw', 'hpiano']],
+  ['chord', '반주', '--yellow', 70, ['strings', 'piano', 'harp', 'guitar', 'organ', 'synth', 'saw', 'hpiano', 'horgan', 'pluck', 'glow']],
+  ['arp', '분산화음', '--soft', 0, ['harp', 'synth', 'piano', 'pluck', 'bell', 'pulse']],
   ['bass', '베이스', '--green', 75, ['slap', 'finger', 'synth', 'fmbass', 'organbass']],
   ['drums', '드럼', '--blue', 65, ['sfc', 'k909', 'k808', 'k707', 'lofi', 'hard']],
   ['echo', '울림', '--soft', 35],
@@ -184,6 +189,7 @@ const PARTS = [
 const SOUNDS = {
   sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false, fast: false },
   house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'k909' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true, fast: true },
+  bright: { inst: { lead: 'anthem', chord: 'glow', arp: 'pluck', bass: 'fmbass', drums: 'k909' }, levels: { lead: 88, chord: 70, arp: 72, bass: 74, drums: 84, echo: 50, pump: 55 }, beat: true, chop: false, fast: true, build: true, bpm: 130 },
 };
 let worker = null, ctx = null, graph = null, sources = [], playing = false, startedAt = 0, offset = 0;
 let job = 0, song = null, fetching = null; // song: {name, dur, score, voice, parts: {lead, chord, bass, drums}}
@@ -199,7 +205,7 @@ for (const [key, label, color, level, choices] of PARTS) {
   if (choices) {
     const s = document.createElement('select');
     s.setAttribute('aria-label', key === 'drums' ? '드럼 종류' : `${label} 악기`);
-    for (const [title, house] of [['슈퍼패미컴', false], ['레트로 하우스', true]]) {
+    for (const [title, house] of [['슈퍼패미컴', false], ['하우스·일렉트로', true]]) {
       const group = document.createElement('optgroup');
       group.label = title;
       for (const c of choices) if (HOUSE.includes(c) === house) group.append(new Option(NAMES[c], c));
@@ -213,13 +219,14 @@ for (const [key, label, color, level, choices] of PARTS) {
 }
 
 const sound = () => document.querySelector('[name=sound]:checked').value;
-const options = () => ({ snap: $('snap').checked, beat: $('beat').checked, chop: $('chop').checked, tempo: $('fast').checked ? Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)) : 0 });
-const rebuild = () => { if (song && song.score) worker.postMessage({ id: job, parts: ['lead', 'chord', 'bass', 'drums', 'pump'], inst, opt: options() }); };
+const options = () => ({ snap: $('snap').checked, beat: $('beat').checked, chop: $('chop').checked, build: $('build').checked, bright: sound() === 'bright', tempo: $('fast').checked ? Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)) : 0 });
+const rebuild = () => { if (song && song.score) worker.postMessage({ id: job, parts: ['lead', 'chord', 'arp', 'bass', 'drums', 'pump'], inst, opt: options() }); };
 function applySound() {
   const S = SOUNDS[sound()];
   Object.assign(inst, S.inst); Object.assign(levels, S.levels);
-  for (const row of $('mix').children) { const k = row.dataset.part, s = row.querySelector('select'); row.querySelector('input').value = levels[k]; if (s) s.value = inst[k]; }
-  $('beat').checked = S.beat; $('chop').checked = S.chop; $('fast').checked = S.fast;
+  for (const row of $('mix').children) { const k = row.dataset.part, s = row.querySelector('select'); row.querySelector('input').value = levels[k]; if (s) s.value = inst[k]; if (k === 'arp') row.hidden = sound() !== 'bright'; }
+  $('beat').checked = S.beat; $('chop').checked = S.chop; $('fast').checked = S.fast; $('build').checked = !!S.build; $('bpm').value = S.bpm || 125;
+  $('beatname').textContent = sound() === 'bright' ? '브레이크비트로 바꾸기' : '4박 킥 비트로 바꾸기';
   if (graph) graph.set(levels);
   rebuild();
 }
@@ -419,14 +426,14 @@ function build(c) {
   bus.connect(c.destination);
   // 피드백 지연 + 고역 감쇠로 슈퍼패미컴 DSP 에코를 흉내 낸다
   const send = c.createGain(), delay = c.createDelay(1), fb = c.createGain(), lp = c.createBiquadFilter(), echo = c.createGain();
-  const house = sound() === 'house';
+  const house = sound() !== 'sfc';
   delay.delayTime.value = house ? Math.min(.9, 45 / song.score.bpm) : .144; // 하우스는 점8분음표에 맞춘 딜레이
   fb.gain.value = .45; lp.type = 'lowpass'; lp.frequency.value = house ? 6500 : 3800;
   const duck = c.createGain(), pump = c.createBufferSource(), depth = c.createGain();
   duck.connect(bus); pump.buffer = song.parts.pump; pump.connect(depth); depth.connect(duck.gain); // 킥이 칠 때 나머지를 누른다
   send.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(echo); echo.connect(duck);
   gains.echo = echo; gains.pump = depth; nodes.push(pump);
-  for (const [key, buffer, pan, wet] of [['lead', song.parts.lead, .1, 1], ['chord', song.parts.chord, -.2, 1], ['bass', song.parts.bass, 0, 0], ['drums', song.parts.drums, 0, 0], ['voice', song.voice, 0, 1]]) {
+  for (const [key, buffer, pan, wet] of [['lead', song.parts.lead, .1, 1], ['chord', song.parts.chord, -.2, 1], ['arp', song.parts.arp, .35, 1], ['bass', song.parts.bass, 0, 0], ['drums', song.parts.drums, 0, 0], ['voice', song.voice, 0, 1]]) {
     const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner();
     s.buffer = buffer; p.pan.value = pan;
     s.connect(g); g.connect(p); p.connect(key === 'drums' ? bus : duck);
@@ -464,8 +471,8 @@ $('seek').oninput = e => seek(+e.target.value);
 function show() {
   $('deck').hidden = false;
   $('name').textContent = song.name;
-  const { lead, chord, bass, drums } = song.score;
-  $('info').textContent = `${Math.round(song.score.bpm)} BPM · ${lead.length + chord.length + bass.length + drums.length}음`;
+  const { lead, chord, arp = [], bass, drums } = song.score;
+  $('info').textContent = `${Math.round(song.score.bpm)} BPM · ${lead.length + chord.length + arp.length + bass.length + drums.length}음`;
   $('seek').max = song.dur;
   $('mix').querySelector('[data-part=voice]').hidden = !song.score.hasVoice;
   if (!song.score.hasVoice) { levels.voice = 0; $('mix').querySelector('[data-part=voice] input').value = 0; }
@@ -474,7 +481,7 @@ function show() {
 
 /* ---------- 음표 화면 ---------- */
 const canvas = $('roll'), g2 = canvas.getContext('2d');
-const COLORS = { lead: '#ee5a5f', chord: '#d9a83c', bass: '#4fb77f', drums: '#6f96ea' };
+const COLORS = { lead: '#ee5a5f', chord: '#d9a83c', arp: '#8d8b96', bass: '#4fb77f', drums: '#6f96ea' };
 function draw() {
   if (!song || !song.score || $('deck').hidden) return;
   const t = position(), W = canvas.width = Math.max(80, Math.round(canvas.clientWidth / 3)), H = canvas.height = Math.round(canvas.clientHeight / 3);
@@ -482,11 +489,11 @@ function draw() {
   $('time').textContent = `${fmt(t)} / ${fmt(song.dur)}`;
   g2.fillStyle = '#17191f'; g2.fillRect(0, 0, W, H);
   const head = Math.round(W * .25), pps = W / 8, X = s => Math.round(head + (s - t) * pps), floor = H - 10, Y = m => Math.round(floor - (m - 25) / 72 * floor);
-  for (const k of ['chord', 'bass', 'lead']) for (const n of song.score[k]) {
+  for (const k of ['arp', 'chord', 'bass', 'lead']) for (const n of song.score[k] || []) {
     const x = X(n.t), x2 = X(n.t + n.d);
     if (x2 < 0) continue; if (x > W) break;
     g2.fillStyle = t >= n.t && t < n.t + n.d ? '#fffdf2' : COLORS[k];
-    g2.fillRect(x, Y(n.m), Math.max(1, x2 - x - 1), k === 'chord' ? 1 : 2);
+    g2.fillRect(x, Y(n.m), Math.max(1, x2 - x - 1), k === 'chord' || k === 'arp' ? 1 : 2);
   }
   g2.fillStyle = COLORS.drums;
   for (const n of song.score.drums) { const x = X(n.t); if (x >= 0 && x < W) g2.fillRect(x, H - { kick: 2, snare: 5, clap: 5, hat: 8, open: 8 }[n.kind], 2, 2); }
@@ -508,7 +515,7 @@ function wav(buf) {
 }
 function saveFile(blob, ext) {
   const a = document.createElement('a'), href = URL.createObjectURL(blob);
-  a.href = href; a.download = `${song.name.replace(/\.(mp3|wav|m4a|ogg|flac|aac|opus|mp4|webm)$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim()} (${sound() === 'house' ? 'house' : '16bit'})${ext}`; a.click();
+  a.href = href; a.download = `${song.name.replace(/\.(mp3|wav|m4a|ogg|flac|aac|opus|mp4|webm)$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim()} (${{ sfc: '16bit', house: 'house', bright: 'electro' }[sound()]})${ext}`; a.click();
   setTimeout(() => URL.revokeObjectURL(href), 60000);
 }
 $('midi').onclick = () => worker.postMessage({ id: job, parts: [], midi: true, inst });

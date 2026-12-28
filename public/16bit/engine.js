@@ -408,15 +408,37 @@ function stretch(x, score) {
 }
 
 /* ---------- 하우스 편곡 ----------
-   beat: 원곡 드럼 대신 4박 킥 비트를 깐다. chop: 길게 이어지는 화음을 16분음표 단위로 썰어 다시 친다. */
-function arrange(score, { beat, chop }) {
-  if (!beat && !chop) return score;
+   beat: 원곡 드럼 대신 4박 킥 비트를 깐다. chop: 길게 이어지는 화음을 16분음표 단위로 썰어 다시 친다.
+   bright: 화음을 분산화음으로 풀어 얹고, 비트를 브레이크비트로 깔고, 마지막에는 멜로디를 옥타브로 겹친다.
+   build: 처음과 후반에 드럼과 베이스를 비웠다가 스네어 롤로 몰아 터뜨린다. */
+function arrange(score, { beat, chop, bright, build }) {
+  if (!beat && !chop && !bright && !build) return score;
   const { beats, dur } = score, count = beats.length - 1, at = x => toTime(beats, x);
   // 마디의 첫 박: 스네어는 2·4박에, 베이스와 화음은 1박에 몰린다고 보고 네 후보 중 고른다
   const vote = [0, 0, 0, 0], tally = (notes, w, shift) => { for (const n of notes) { const x = toBeat(beats, n.t), b = Math.round(x); if (Math.abs(x - b) < .13) for (const k of shift) vote[((b - k) % 4 + 4) % 4] += w * (n.d ? Math.min(1, n.d) : 1); } };
   tally(score.drums.filter(d => d.kind === 'snare'), 1.5, [1, 3]); tally(score.bass, 1, [0]); tally(score.chord, .5, [0]);
   const first = vote.indexOf(Math.max(...vote)), pos = b => ((b - first) % 4 + 4) % 4, barOf = b => Math.floor((b - first) / 4);
   const out = { ...score };
+  // 네 마디 단위로 잔잔한 구간을 정한다. 열여섯 마디가 안 되는 곡은 나눌 자리가 없어 그대로 둔다.
+  const bars = Math.floor((toBeat(beats, dur) - first) / 4), rest = Math.max(4, 4 * Math.round(bars / 40)), split = build && bars >= 16;
+  const breakAt = Math.max(rest + 4, 4 * Math.round(bars * .6 / 4));
+  const calm = bar => split && (bar < rest || (bar >= breakAt && bar < breakAt + rest)), last = bar => split && (bar === rest - 1 || bar === breakAt + rest - 1);
+  const barAt = t => barOf(Math.floor(toBeat(beats, t) + .02));
+  if (bright) {
+    const arp = [], WALK = [0, 1, 2, 3, 2, 1, 2, 3];
+    for (let b = 0; b < count; b++) for (let c = 0; c < 4; c++) {
+      const t = at(b + c / 4), d = (at(b + (c + 1) / 4) - t) * .9, mid = t + d / 2;
+      if (t < 0 || t >= dur - .05) continue;
+      const tones = new Set();
+      for (const n of score.chord) { if (n.t > mid) break; if (n.t + n.d > mid) tones.add(72 + n.m % 12); }
+      if (!tones.size) continue;
+      const up = [...tones].sort((x, y) => x - y), i = WALK[(pos(b) * 4 + c) % 8];
+      arp.push({ t, d: Math.min(d, dur - t), m: up[i % up.length] + 12 * Math.min(1, Math.floor(i / up.length)), vel: c === 0 ? 1 : .72 });
+    }
+    out.arp = arp;
+    const from = split ? breakAt + rest : Infinity;
+    out.lead = score.lead.flatMap(n => barAt(n.t) >= from && n.m <= 84 ? [n, { ...n, m: n.m + 12, vel: n.vel * .5 }] : [n]);
+  }
   if (chop) {
     const PATTERNS = [[0, 3, 6, 8, 11, 14], [0, 3, 6, 10, 12, 14], [0, 3, 6, 8, 11, 14], [0, 3, 6, 8, 10, 12, 13, 14, 15]], stabs = [];
     for (let b = 0; b < count; b++) for (let c = 0; c < 4; c++) {
@@ -433,6 +455,14 @@ function arrange(score, { beat, chop }) {
     for (const n of [...score.lead, ...score.chord, ...score.bass, ...score.drums]) for (let b = Math.max(0, Math.floor(toBeat(beats, n.t))); b < count && beats[b] < n.t + (n.d || .01); b++) sounding[b] = 1;
     for (let b = 0; b < count; b++) {
       if (!sounding[b] && !sounding[b - 1] && !sounding[b + 1]) continue; // 원곡이 쉬는 곳은 함께 쉰다
+      if (bright) { // 브레이크비트: 1·3박 언저리의 킥, 2·4박 스네어, 사이를 메우는 여린 스네어
+        const p = pos(b), odd = barOf(b) & 1, fill = ((barOf(b) % 4) + 4) % 4 === 3 && p === 3;
+        for (const [step, vel] of odd ? [[0, 1], [3, .8], [10, 1], [13, .7]] : [[0, 1], [6, .8], [10, 1]]) if (step >> 2 === p) hit(b + step % 4 / 4, 'kick', vel);
+        if (p % 2) { hit(b, 'snare', 1); hit(b, 'clap', .6); }
+        for (const step of [7, 9]) if (step >> 2 === p) hit(b + step % 4 / 4, 'snare', .28);
+        for (let c = 0; c < 4; c++) { if (fill && c > 1) hit(b + c / 4, 'snare', .5 + c * .12); hit(b + c / 4, c === 2 ? 'open' : 'hat', c === 2 ? .7 : c ? .4 : .7); }
+        continue;
+      }
       const p = pos(b), fill = ((barOf(b) % 8) + 8) % 8 === 7 && p === 3;
       hit(b, 'kick', 1);
       if (p % 2) hit(b, 'clap', 1);
@@ -440,12 +470,21 @@ function arrange(score, { beat, chop }) {
     }
     out.drums = drums;
   }
+  if (split) {
+    out.bass = out.bass.filter(n => !calm(barAt(n.t)));
+    out.drums = out.drums.filter(n => !calm(barAt(n.t)));
+    for (let b = 0; b < count; b++) if (last(barOf(b))) for (let c = 0; c < (pos(b) < 2 ? 2 : 4); c++) {
+      const step = pos(b) < 2 ? 2 : 1, t = at(b + c * step / 4);
+      if (t >= 0) out.drums.push({ t, kind: 'snare', vel: .25 + .7 * (pos(b) * 4 + c * step) / 16 });
+    }
+    out.drums.sort((x, y) => x.t - y.t);
+  }
   return out;
 }
 
 /* ---------- MIDI 파일 ---------- */
 const PROGRAM = { flute: 73, trumpet: 56, oboe: 68, synth: 80, strings: 48, piano: 0, harp: 46, organ: 19, guitar: 24, slap: 36, finger: 33,
-  hpiano: 1, horgan: 17, saw: 81, pluck: 84, pulse: 80, bell: 98, fmbass: 38, organbass: 39 };
+  hpiano: 1, horgan: 17, saw: 81, pluck: 84, pulse: 80, anthem: 81, glow: 90, bell: 98, fmbass: 38, organbass: 39 };
 const DRUM_KEY = { kick: 36, snare: 38, clap: 39, hat: 42, open: 46 };
 function toMidi(score, inst) {
   const PPQ = 480, tick = s => Math.max(0, Math.round(toBeat(score.beats, s) * PPQ)), be = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * (n - 1 - i))) & 255);
@@ -464,9 +503,10 @@ function toMidi(score, inst) {
   // 박마다 빠르기를 적어 악보의 마디선과 실제 연주 시각을 함께 맞춘다
   const tempo = score.beats.slice(1).flatMap((b, i) => { const m = meta(81, be(Math.round((b - score.beats[i]) * 1e6), 3)); return i ? [...vlq(PPQ), ...m.slice(1)] : m; });
   const parts = [
-    chunk('MThd', [...be(1, 2), ...be(5, 2), ...be(PPQ, 2)]),
+    chunk('MThd', [...be(1, 2), ...be(score.arp ? 6 : 5, 2), ...be(PPQ, 2)]),
     chunk('MTrk', [...meta(88, [4, 2, 24, 8]), ...tempo, ...meta(47, [])]),
     track('Melody', 0, PROGRAM[inst.lead], score.lead), track('Chords', 1, PROGRAM[inst.chord], score.chord), track('Bass', 2, PROGRAM[inst.bass], score.bass),
+    ...(score.arp ? [track('Arpeggio', 3, PROGRAM[inst.arp], score.arp)] : []),
     track('Drums', 9, null, score.drums.map(d => ({ t: d.t, d: .06, m: DRUM_KEY[d.kind], vel: d.vel }))),
   ];
   return Uint8Array.from(parts.flat());
@@ -520,6 +560,8 @@ const INSTRUMENTS = {
   horgan:    { clean: 1, amp: (h, t) => ([0, 1, .55, .7, .12, 0, .3, 0, .22][h] || 0) * (h > 2 ? .35 + .65 * Math.exp(-t * 14) : 1), knock: .1, sec: .3, loop: 1, env: [.002, .2, .4, .05] },
   saw:       { clean: 1, amp: (h, t) => 1 / h / (1 + (h / (14 + 40 * Math.exp(-t * 6))) ** 4), sec: .4, loop: 128, chorus: .7, env: [.003, .35, .5, .08] },
   pluck:     { clean: 1, amp: (h, t) => (h % 2 ? 1 : .4) / h / (1 + (h / (6 + 34 * Math.exp(-t * 14))) ** 4), sec: .25, loop: 1, env: [.002, .2, 0, .12] },
+  anthem:    { clean: 1, amp: (h, t) => (h % 2 ? 1 : .8) / h / (1 + (h / (20 + 30 * Math.exp(-t * 5))) ** 4), sec: .4, loop: 128, chorus: .55, env: [.004, .5, .75, .14], vib: .1 },
+  glow:      { clean: 1, amp: h => 1 / h ** 1.1 / (1 + (h / 16) ** 4), sec: .1, loop: 128, chorus: .9, env: [.03, .8, .85, .25] },
   pulse:     { clean: 1, amp: h => Math.abs(Math.sin(Math.PI * h * .25)) / h * Math.exp(-h / 30), sec: .02, loop: 1, env: [.003, .22, .55, .06], vib: .12 },
   bell:      { clean: 1, amp: (h, t) => ({ 1: 1, 3: .12, 4: .55 * Math.exp(-t * 5), 7: .35 * Math.exp(-t * 10), 11: .18 * Math.exp(-t * 18) }[h] || 0), sec: .3, loop: 1, env: [.002, .4, 0, .3] },
   fmbass:    { clean: 1, amp: (h, t) => (h === 1 ? 1 : (h % 2 ? .75 : .95) * Math.exp(-(h - 2) / (1.2 + 7 * Math.exp(-t * 13)))), knock: .06, sec: .3, loop: 1, env: [.002, .3, .4, .04] },
@@ -655,10 +697,10 @@ function pumpCurve(score) {
   }
   return y;
 }
-const LEVEL = { lead: .16, chord: .11, bass: .16, drums: .15 };
+const LEVEL = { lead: .16, chord: .11, bass: .16, drums: .15, arp: .08 };
 function render(score, part, instrument) {
   if (part === 'pump') return pumpCurve(score);
-  const N = Math.ceil(score.dur * OUT), y = part === 'drums' ? playDrums(score.drums, instrument, N) : playNotes(score[part], instrument, N);
+  const N = Math.ceil(score.dur * OUT), y = part === 'drums' ? playDrums(score.drums, instrument, N) : playNotes(score[part] || [], instrument, N);
   let s = 0, n = 0; // 울리는 구간의 평균 음량을 파트별 기준에 맞춘다
   for (const v of y) if (Math.abs(v) > .005) { s += v * v; n++; }
   if (n) { const g = LEVEL[part] / Math.sqrt(s / n); for (let i = 0; i < N; i++) y[i] *= g; }
