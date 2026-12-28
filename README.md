@@ -19,6 +19,10 @@ npm test
 npm run simulate5 -- 10 random
 ```
 
+## 16비트 음악 변환기
+
+`public/16bit/`는 게임과 별개인 정적 페이지다. 노래를 파트별로 나눠 MIDI로 옮기고 슈퍼패미컴풍 가상악기로 연주한다. `npm run dev` 뒤 `http://127.0.0.1:5173/16bit/index.html`에서 연다. 배포하면 `/16bit/`에 올라간다. 모델과 라이브러리 출처는 [SOURCES.md](public/16bit/SOURCES.md)에 있다.
+
 ## 폴더
 
 | 경로 | 역할 |

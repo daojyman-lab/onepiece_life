@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16비트 음악 변환기</title>
+<meta name="description" content="노래를 파트별로 나눠 MIDI로 옮기고, 슈퍼패미컴이나 레트로 하우스풍 가상악기로 다시 연주합니다.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23c8323c' d='M3 0h4v2H4v4H3v1H1V5h2z'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Galmuri11;font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/Galmuri11-Bold.woff2) format("woff2")}
+:root{
+  --shell:#d5d3cf;--shell-hi:#e6e4e0;--shell-lo:#b3b0ad;--line:#8d8a8c;
+  --ink:#29272e;--soft:#55525b;--screen:#17191f;--screen-ink:#d9dccf;
+  --red:#c8323c;--yellow:#a87410;--green:#2f8f5b;--blue:#3a63b8;
+  --pixel:Galmuri11,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--shell);color:var(--ink);font:16px/1.6 "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;word-break:keep-all}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font:700 33px/1.3 var(--pixel);margin:0 0 6px}
+h2{font:700 16px/1.4 var(--pixel);margin:0 0 12px}
+p{margin:0}
+.lead{color:var(--soft);max-width:38em}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+/* 카트리지 투입구 */
+.slot{margin-top:24px;background:var(--shell-hi);border:1px solid var(--line);border-radius:14px 14px 6px 6px;padding:20px}
+.drop{display:block;width:100%;border:0;border-radius:6px;background:#3a3840;color:#f1efe9;padding:30px 20px;text-align:center;box-shadow:inset 0 5px 0 #1f1e23}
+.drop b{display:block;font:700 22px/1.4 var(--pixel)}
+.drop span{color:#c9c6cc;font-size:14px}
+.drop:hover:not(:disabled),.drop.over{background:#4b4953}
+.url{display:flex;gap:8px;margin-top:14px}
+.url input{flex:1;min-width:0;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.btn{border:1px solid var(--ink);background:var(--ink);color:#fff;padding:10px 18px;border-radius:6px;font-weight:600;white-space:nowrap}
+.btn:hover:not(:disabled){background:#454250}
+.hint{font-size:14px;color:var(--soft);margin-top:10px}
+
+
+fieldset{border:0;padding:0;margin:20px 0 0;min-width:0}
+legend{font:700 16px/1.4 var(--pixel);padding:0;margin-bottom:10px}
+.sounds{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sounds label{position:relative;border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--shell)}
+.sounds input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.sounds b,.sounds span{display:block}
+.sounds span{font-size:14px;line-height:1.45;color:var(--soft)}
+.sounds label:has(:checked){background:#fff;border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sounds label:has(:focus-visible){outline:3px solid var(--blue);outline-offset:2px}
+.status{margin-top:16px}
+.status progress{display:block;width:100%;height:12px;margin-top:6px;accent-color:var(--red)}
+.error{margin-top:16px;padding:12px 14px;background:#fff;border:1px solid var(--red);border-radius:6px}
+
+/* 결과 */
+.deck{margin-top:24px}
+.screen{background:var(--screen);color:var(--screen-ink);border-radius:8px;padding:14px;border:1px solid #000}
+.meta{display:flex;justify-content:space-between;gap:12px;font-size:14px;margin-bottom:10px}
+.meta #name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.meta #info{white-space:nowrap;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:220px;image-rendering:pixelated}
+.transport{display:flex;align-items:center;gap:12px;margin-top:12px}
+.transport button{background:var(--screen-ink);color:var(--screen);border:0;border-radius:6px;min-width:76px;padding:8px 14px;font-weight:700}
+.transport input{flex:1;min-width:0;accent-color:var(--screen-ink)}
+.time{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.below{margin-top:24px}
+.mix{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:14px 5.4em minmax(0,1fr) 9.5em;align-items:center;gap:10px;min-height:38px}
+.row select{font:inherit;color:inherit;width:100%;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.options{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:16px}
+.snap{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.snap input[type=number]{width:4.6em;font:inherit;padding:4px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.snap input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+.save{display:flex;gap:8px;margin-top:20px}
+.btn.alt{background:transparent;color:var(--ink)}
+.btn.alt:hover:not(:disabled){background:var(--shell-hi)}
+.mix i{width:14px;height:14px;border-radius:50%;background:var(--c)}
+.mix input{width:100%;min-width:0;accent-color:var(--c)}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--shell-lo);font-size:14px;color:var(--soft)}
+footer a{color:inherit}
+footer p+p{margin-top:6px}
+@media(max-width:640px){
+  main{padding-top:22px}
+  h1{font-size:27px}
+  .slot{padding:14px}
+  .row{grid-template-columns:14px 4em minmax(0,1fr) 7.6em;gap:8px}
+  .save .btn{flex:1}
+  .transport{flex-wrap:wrap}
+  .transport input{order:3;flex-basis:100%}
+  .time{margin-left:auto}
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>16비트 음악 변환기</h1>
+  <p class="lead">AI가 노래를 보컬·반주·베이스·드럼으로 나누고 MIDI 악보로 옮기면, 슈퍼패미컴이나 레트로 하우스풍 가상악기가 다시 연주합니다.</p>
+
+  <section class="slot" aria-label="음악 넣기">
+    <button type="button" class="drop" id="drop"><b>음악 파일 넣기</b><span>눌러서 고르거나 끌어다 놓으세요 · MP3, WAV, M4A, OGG, FLAC · 8분까지</span></button>
+    <input type="file" id="file" accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg,.flac,.aac,.opus" hidden>
+    <form class="url" id="urlform">
+      <input id="url" type="url" inputmode="url" required aria-label="오디오 파일 주소" placeholder="https://…/song.mp3">
+      <button class="btn">주소로 변환</button>
+    </form>
+    <p class="hint">오디오 파일로 바로 연결되는 주소만 됩니다. 유튜브·스포티파이 같은 스트리밍 링크는 지원하지 않습니다.</p>
+
+    <fieldset id="sounds">
+      <legend>사운드 고르기</legend>
+      <div class="sounds">
+        <label><input type="radio" name="sound" value="sfc" checked><b>슈퍼패미컴</b><span>둥글고 아련한 90년대 게임 음악</span></label>
+        <label><input type="radio" name="sound" value="house"><b>레트로 하우스</b><span>4박 킥, 잘게 썬 화음, 밝은 신스</span></label>
+      </div>
+    </fieldset>
+
+    <div class="status" id="status" role="status" hidden><span id="stage"></span><progress id="bar" max="1" value="0"></progress></div>
+    <p class="error" id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="deck" id="deck" aria-label="변환 결과" hidden>
+    <div class="screen">
+      <div class="meta"><span id="name"></span><span id="info"></span></div>
+      <canvas id="roll" role="img" aria-label="변환된 음표 화면"></canvas>
+      <div class="transport">
+        <button type="button" id="play">재생</button>
+        <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="재생 위치">
+        <span class="time" id="time">0:00 / 0:00</span>
+      </div>
+    </div>
+    <div class="below">
+      <h2>악기와 소리 크기</h2>
+      <div class="mix" id="mix"></div>
+      <div class="options" id="options">
+        <label class="snap"><input type="checkbox" id="snap" checked> 악기들을 같은 박자에 맞추기</label>
+        <label class="snap"><input type="checkbox" id="beat"> 4박 킥 비트로 바꾸기</label>
+        <label class="snap"><input type="checkbox" id="chop"> 화음 잘게 썰기</label>
+        <span class="snap"><label class="snap"><input type="checkbox" id="fast"> 빠르기 바꾸기</label><input type="number" id="bpm" min="60" max="180" step="1" value="125" inputmode="numeric" aria-label="바꿀 빠르기"> BPM</span>
+      </div>
+      <div class="save">
+        <button type="button" class="btn" id="save">WAV로 저장</button>
+        <button type="button" class="btn alt" id="midi">MIDI로 저장</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>모든 변환은 이 브라우저 안에서 이뤄지며, 음악 파일은 어디에도 올라가지 않습니다. 처음 한 번 AI 모델 45MB를 내려받습니다.</p>
+    <p>자동 채보라서 랩이나 소리가 빽빽한 곡은 음이 틀릴 수 있습니다. MIDI로 저장해 작곡 프로그램에서 고칠 수 있습니다. 직접 만들었거나 사용 허락을 받은 음악만 공유해 주세요.</p>
+    <p>음원 분리 <a href="https://github.com/deezer/spleeter">Spleeter</a> (Deezer, MIT) · 채보 <a href="https://github.com/spotify/basic-pitch-ts">Basic Pitch</a> (Spotify, Apache-2.0) · 실행 <a href="https://github.com/tensorflow/tfjs">TensorFlow.js</a> (Google, Apache-2.0)</p>
+  </footer>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const IN = 44100, OUT = 32000, VOICE = 22050, PUMP = 8000, MAX_SEC = 480, MAX_BYTES = 200 * 1024 * 1024;
+const NAMES = { flute: '플루트', trumpet: '트럼펫', oboe: '오보에', synth: '신스', strings: '현악 합주', piano: '피아노', harp: '하프', organ: '오르간', guitar: '기타', slap: '슬랩 베이스', finger: '핑거 베이스',
+  hpiano: '하우스 피아노', horgan: '하우스 오르간', saw: '톱니 스탭', pluck: '플럭', pulse: '펄스 리드', bell: '벨', fmbass: 'FM 베이스', organbass: '오르간 베이스' };
+const HOUSE = ['hpiano', 'horgan', 'saw', 'pluck', 'pulse', 'bell', 'fmbass', 'organbass'];
+// [열쇠, 이름, 색, 기본 크기, 고를 수 있는 악기(첫 번째가 기본)]
+const PARTS = [
+  ['lead', '멜로디', '--red', 80, ['flute', 'trumpet', 'oboe', 'synth', 'strings', 'piano', 'harp', 'pluck', 'pulse', 'bell', 'saw', 'hpiano']],
+  ['chord', '반주', '--yellow', 70, ['strings', 'piano', 'harp', 'guitar', 'organ', 'synth', 'saw', 'hpiano', 'horgan', 'pluck']],
+  ['bass', '베이스', '--green', 75, ['slap', 'finger', 'synth', 'fmbass', 'organbass']],
+  ['drums', '드럼', '--blue', 65],
+  ['echo', '울림', '--soft', 35],
+  ['pump', '펌핑', '--soft', 0],
+  ['voice', '목소리', '--ink', 0],
+];
+// 사운드를 고르면 함께 바뀌는 값
+const SOUNDS = {
+  sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false, fast: false },
+  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true, fast: true },
+};
+let worker = null, ctx = null, graph = null, sources = [], playing = false, startedAt = 0, offset = 0;
+let job = 0, song = null; // song: {name, dur, score, voice, parts: {lead, chord, bass, drums}}
+const levels = {}, inst = {};
+
+for (const [key, label, color, level, choices] of PARTS) {
+  const row = document.createElement('div');
+  row.className = 'row'; row.style.setProperty('--c', `var(${color})`); row.dataset.part = key;
+  row.innerHTML = `<i></i><span>${label}</span><input type="range" min="0" max="100" value="${level}" aria-label="${label} 크기">`;
+  const input = row.querySelector('input');
+  levels[key] = level;
+  input.oninput = () => { levels[key] = +input.value; if (graph) graph.set(levels); };
+  if (choices) {
+    const s = document.createElement('select');
+    s.setAttribute('aria-label', `${label} 악기`);
+    for (const [title, house] of [['슈퍼패미컴', false], ['레트로 하우스', true]]) {
+      const group = document.createElement('optgroup');
+      group.label = title;
+      for (const c of choices) if (HOUSE.includes(c) === house) group.append(new Option(NAMES[c], c));
+      s.append(group);
+    }
+    inst[key] = choices[0];
+    s.onchange = () => { inst[key] = s.value; if (song && song.score) worker.postMessage({ id: job, parts: [key], inst }); };
+    row.append(s);
+  }
+  $('mix').append(row);
+}
+
+const sound = () => document.querySelector('[name=sound]:checked').value;
+const options = () => ({ snap: $('snap').checked, beat: $('beat').checked, chop: $('chop').checked, tempo: $('fast').checked ? Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)) : 0 });
+const rebuild = () => { if (song && song.score) worker.postMessage({ id: job, parts: ['lead', 'chord', 'bass', 'drums', 'pump'], inst, opt: options() }); };
+function applySound() {
+  const S = SOUNDS[sound()];
+  Object.assign(inst, S.inst); Object.assign(levels, S.levels);
+  for (const row of $('mix').children) { const k = row.dataset.part, s = row.querySelector('select'); row.querySelector('input').value = levels[k]; if (s) s.value = inst[k]; }
+  $('beat').checked = S.beat; $('chop').checked = S.chop; $('fast').checked = S.fast;
+  if (graph) graph.set(levels);
+  rebuild();
+}
+applySound();
+$('sounds').onchange = applySound;
+$('options').onchange = e => { if (e.target.id === 'bpm') { $('bpm').value = Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)); if (!$('fast').checked) return; } rebuild(); };
+
+/* ---------- 입력 ---------- */
+class UserError extends Error {}
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function status(text, p) {
+  $('status').hidden = !text;
+  if (text) { $('stage').textContent = text; if (p === undefined) $('bar').removeAttribute('value'); else $('bar').value = p; }
+}
+function fail(e) {
+  if (!(e instanceof UserError)) console.error(e);
+  status('');
+  $('error').textContent = e instanceof UserError ? e.message : '변환하지 못했습니다. 더 짧은 곡이나 다른 파일로 다시 시도해 주세요.';
+  $('error').hidden = false;
+}
+const WORKER_ERRORS = { SILENT: '소리가 거의 없는 파일입니다.', MODEL: 'AI 모델을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.' };
+function boot() {
+  if (location.protocol === 'file:') throw new UserError('파일을 직접 열면 AI 모델을 불러올 수 없습니다. 웹 주소로 열어 주세요.');
+  if (worker) return;
+  worker = new Worker('worker.js');
+  worker.onerror = e => { worker = null; fail(new Error(e.message || 'worker')); };
+  worker.onmessage = ({ data: d }) => {
+    if (d.id !== job || !song) return;
+    if (d.type === 'progress') status(d.stage, d.p);
+    else if (d.type === 'score') {
+      if (playing) { stop(); song.resume = true; }
+      if (song.score) offset *= d.score.dur / song.dur; // 빠르기가 바뀌어도 듣던 대목을 지킨다
+      song.score = d.score; song.dur = d.score.dur; song.parts ||= {}; if (d.voice) song.voice = toBuffer(d.voice, VOICE); if (!$('deck').hidden) show(); }
+    else if (d.type === 'part') { song.parts[d.part] = toBuffer(d.pcm, d.part === 'pump' ? PUMP : OUT); }
+    else if (d.type === 'refresh') { if (playing || song.resume) { stop(); song.resume = false; start(); } }
+    else if (d.type === 'done') { status(''); show(); }
+    else if (d.type === 'midi') saveFile(new Blob([d.bytes], { type: 'audio/midi' }), '.mid');
+    else if (d.type === 'error') fail(WORKER_ERRORS[d.message] ? new UserError(WORKER_ERRORS[d.message]) : new Error(d.message));
+  };
+}
+function toBuffer(pcm, rate) { const b = new AudioBuffer({ numberOfChannels: 1, length: pcm.length, sampleRate: rate }); b.copyToChannel(pcm, 0); return b; }
+
+async function begin(name, getBytes) {
+  const id = ++job;
+  stop(); song = null; $('deck').hidden = true; $('error').hidden = true;
+  status('불러오는 중');
+  try {
+    boot();
+    const bytes = await getBytes();
+    if (id !== job) return;
+    let audio;
+    try { audio = await new OfflineAudioContext(2, 1, IN).decodeAudioData(bytes); }
+    catch { throw new UserError('이 파일의 소리를 읽을 수 없습니다. MP3나 WAV 파일인지 확인해 주세요.'); }
+    if (id !== job) return;
+    if (audio.duration > MAX_SEC) throw new UserError(`8분까지만 변환할 수 있습니다. 이 곡은 ${fmt(audio.duration)}입니다.`);
+    if (audio.duration < 1) throw new UserError('1초보다 짧은 소리는 변환할 수 없습니다.');
+    const l = audio.getChannelData(0).slice(), r = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0).slice();
+    song = { name, dur: audio.duration };
+    offset = 0;
+    worker.postMessage({ id, load: [l, r], inst, opt: options() }, [l.buffer, r.buffer]);
+  } catch (e) { if (id === job) fail(e); }
+}
+function openFile(f) {
+  if (!f) return;
+  begin(f.name, async () => {
+    if (f.size > MAX_BYTES) throw new UserError('200MB보다 큰 파일은 열 수 없습니다.');
+    return f.arrayBuffer();
+  });
+}
+const STREAMING = /(^|\.)(youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|melon\.com|genie\.co\.kr|music\.apple\.com|tiktok\.com|instagram\.com)$/;
+async function download(u) {
+  if (STREAMING.test(u.hostname)) throw new UserError('스트리밍 사이트 링크에서는 소리를 가져올 수 없습니다. 가지고 있는 음악 파일을 넣어 주세요.');
+  let res;
+  try { res = await fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer' }); }
+  catch { throw new UserError('이 주소에서 파일을 가져오지 못했습니다. 주소가 틀렸거나, 그 사이트가 다른 웹페이지에서 여는 것을 막고 있습니다. 파일을 내려받은 뒤 위에 넣어 주세요.'); }
+  if (!res.ok) throw new UserError(`이 주소에서 파일을 받지 못했습니다 (오류 ${res.status}).`);
+  if (/text\/html/.test(res.headers.get('content-type') || '')) throw new UserError('음악 파일이 아니라 웹페이지 주소입니다. .mp3처럼 파일로 바로 연결되는 주소를 넣어 주세요.');
+  if (+res.headers.get('content-length') > MAX_BYTES) throw new UserError('200MB보다 큰 파일은 열 수 없습니다.');
+  return res.arrayBuffer();
+}
+$('drop').onclick = () => $('file').click();
+$('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); openFile(e.dataTransfer.files[0]); });
+$('urlform').onsubmit = e => {
+  e.preventDefault();
+  const u = new URL($('url').value);
+  let name = u.pathname.split('/').pop() || u.hostname;
+  try { name = decodeURIComponent(name); } catch {}
+  begin(name, async () => {
+    if (!/^https?:$/.test(u.protocol)) throw new UserError('http나 https로 시작하는 주소를 넣어 주세요.');
+    return download(u);
+  });
+};
+
+/* ---------- 재생: 미리듣기와 저장이 같은 회로를 쓴다 ---------- */
+function build(c) {
+  const bus = c.createDynamicsCompressor(), gains = {}, nodes = [];
+  bus.threshold.value = -10; bus.ratio.value = 6; bus.attack.value = .003; bus.release.value = .15;
+  bus.connect(c.destination);
+  // 피드백 지연 + 고역 감쇠로 슈퍼패미컴 DSP 에코를 흉내 낸다
+  const send = c.createGain(), delay = c.createDelay(1), fb = c.createGain(), lp = c.createBiquadFilter(), echo = c.createGain();
+  const house = inst.drums === 'house';
+  delay.delayTime.value = house ? Math.min(.9, 45 / song.score.bpm) : .144; // 하우스는 점8분음표에 맞춘 딜레이
+  fb.gain.value = .45; lp.type = 'lowpass'; lp.frequency.value = house ? 6500 : 3800;
+  const duck = c.createGain(), pump = c.createBufferSource(), depth = c.createGain();
+  duck.connect(bus); pump.buffer = song.parts.pump; pump.connect(depth); depth.connect(duck.gain); // 킥이 칠 때 나머지를 누른다
+  send.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(echo); echo.connect(duck);
+  gains.echo = echo; gains.pump = depth; nodes.push(pump);
+  for (const [key, buffer, pan, wet] of [['lead', song.parts.lead, .1, 1], ['chord', song.parts.chord, -.2, 1], ['bass', song.parts.bass, 0, 0], ['drums', song.parts.drums, 0, 0], ['voice', song.voice, 0, 1]]) {
+    const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner();
+    s.buffer = buffer; p.pan.value = pan;
+    s.connect(g); g.connect(p); p.connect(key === 'drums' ? bus : duck);
+    if (wet) g.connect(send);
+    gains[key] = g; nodes.push(s);
+  }
+  const set = (lv, now) => { for (const k in gains) {
+    const v = k === 'pump' ? lv[k] / 100 : (lv[k] / 100) ** 2 * (k === 'echo' ? 1.2 : 1.6);
+    if (now) gains[k].gain.value = v; else gains[k].gain.setTargetAtTime(v, c.currentTime, .02);
+  } };
+  set(levels, true);
+  return { set, nodes };
+}
+const position = () => Math.min(song ? song.dur : 0, playing ? offset + Math.max(0, ctx.currentTime - startedAt) : offset);
+function stop() {
+  if (playing) { offset = position(); for (const s of sources) { s.onended = null; s.stop(); s.disconnect(); } sources = []; playing = false; }
+  $('play').textContent = '재생';
+}
+function start() {
+  ctx ||= new AudioContext();
+  ctx.resume();
+  if (!song || playing) return;
+  if (offset >= song.dur - .05) offset = 0;
+  graph = build(ctx); sources = graph.nodes;
+  startedAt = ctx.currentTime + .03;
+  for (const s of sources) s.start(startedAt, offset);
+  sources[1].onended = () => { stop(); offset = song.dur; draw(); };
+  playing = true;
+  $('play').textContent = '멈춤';
+  requestAnimationFrame(tick);
+}
+function seek(t) { const was = playing; stop(); offset = t; if (was) start(); else draw(); }
+$('play').onclick = () => { if (playing) { stop(); draw(); } else start(); };
+$('seek').oninput = e => seek(+e.target.value);
+function show() {
+  $('deck').hidden = false;
+  $('name').textContent = song.name;
+  const { lead, chord, bass, drums } = song.score;
+  $('info').textContent = `${Math.round(song.score.bpm)} BPM · ${lead.length + chord.length + bass.length + drums.length}음`;
+  $('seek').max = song.dur;
+  $('mix').querySelector('[data-part=voice]').hidden = !song.score.hasVoice;
+  if (!song.score.hasVoice) { levels.voice = 0; $('mix').querySelector('[data-part=voice] input').value = 0; }
+  draw();
+}
+
+/* ---------- 음표 화면 ---------- */
+const canvas = $('roll'), g2 = canvas.getContext('2d');
+const COLORS = { lead: '#ee5a5f', chord: '#d9a83c', bass: '#4fb77f', drums: '#6f96ea' };
+function draw() {
+  if (!song || !song.score || $('deck').hidden) return;
+  const t = position(), W = canvas.width = Math.max(80, Math.round(canvas.clientWidth / 3)), H = canvas.height = Math.round(canvas.clientHeight / 3);
+  $('seek').value = t;
+  $('time').textContent = `${fmt(t)} / ${fmt(song.dur)}`;
+  g2.fillStyle = '#17191f'; g2.fillRect(0, 0, W, H);
+  const head = Math.round(W * .25), pps = W / 8, X = s => Math.round(head + (s - t) * pps), floor = H - 10, Y = m => Math.round(floor - (m - 25) / 72 * floor);
+  for (const k of ['chord', 'bass', 'lead']) for (const n of song.score[k]) {
+    const x = X(n.t), x2 = X(n.t + n.d);
+    if (x2 < 0) continue; if (x > W) break;
+    g2.fillStyle = t >= n.t && t < n.t + n.d ? '#fffdf2' : COLORS[k];
+    g2.fillRect(x, Y(n.m), Math.max(1, x2 - x - 1), k === 'chord' ? 1 : 2);
+  }
+  g2.fillStyle = COLORS.drums;
+  for (const n of song.score.drums) { const x = X(n.t); if (x >= 0 && x < W) g2.fillRect(x, H - { kick: 2, snare: 5, clap: 5, hat: 8, open: 8 }[n.kind], 2, 2); }
+  g2.fillStyle = 'rgba(217,220,207,.45)'; g2.fillRect(head, 0, 1, H);
+}
+function tick() { if (!playing) return; draw(); requestAnimationFrame(tick); }
+addEventListener('resize', draw);
+
+/* ---------- 저장 ---------- */
+function wav(buf) {
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), n = L.length, v = new DataView(new ArrayBuffer(44 + n * 4));
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+  const k = 32767 * (peak > .98 ? .98 / peak : 1), str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+  v.setUint32(24, OUT, true); v.setUint32(28, OUT * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) { v.setInt16(44 + i * 4, L[i] * k, true); v.setInt16(46 + i * 4, R[i] * k, true); }
+  return new Blob([v], { type: 'audio/wav' });
+}
+function saveFile(blob, ext) {
+  const a = document.createElement('a'), href = URL.createObjectURL(blob);
+  a.href = href; a.download = `${song.name.replace(/\.[^.]*$/, '')} (${sound() === 'house' ? 'house' : '16bit'})${ext}`; a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+}
+$('midi').onclick = () => worker.postMessage({ id: job, parts: [], midi: true, inst });
+$('save').onclick = async () => {
+  const id = job;
+  $('save').disabled = true; $('save').textContent = '저장하는 중';
+  try {
+    const c = new OfflineAudioContext(2, Math.ceil((song.dur + (levels.echo ? 1 : 0)) * OUT), OUT);
+    for (const s of build(c).nodes) s.start(0);
+    const out = await c.startRendering();
+    if (id === job) saveFile(wav(out), '.wav');
+  } catch (e) { fail(e); }
+  $('save').textContent = 'WAV로 저장'; $('save').disabled = false;
+};
+</script>
+</body>
+</html>
