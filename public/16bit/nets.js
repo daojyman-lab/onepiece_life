@@ -1,4 +1,4 @@
-// TensorFlow.js로 두 공개 모델을 돌린다: Spleeter 4stems(음원 분리)와 Basic Pitch(음높이).
+// TensorFlow.js로 세 공개 모델을 돌린다: Spleeter 4stems(음원 분리), SwiftF0(노래 멜로디), Basic Pitch(베이스와 반주).
 'use strict';
 (() => {
   const STEMS = ['vocals', 'drums', 'bass', 'other'];
@@ -67,7 +67,7 @@
 
   async function load(base, progress, fetchBytes = getBytes) {
     let got = 0;
-    const count = n => { got += n; progress(Math.min(1, got / 45.18e6)); };
+    const count = n => { got += n; progress(Math.min(1, got / 45.31e6)); };
     const json = async u => JSON.parse(new TextDecoder().decode(await fetchBytes(base + u, count)));
     const nets = [];
     for (const s of STEMS) nets.push(unpack(await json(`models/spleeter/${s}.json`), await fetchBytes(`${base}models/spleeter/${s}.bin`, count)));
@@ -77,6 +77,10 @@
       weightSpecs: topo.weightsManifest.flatMap(m => m.weights),
       weightData: await fetchBytes(`${base}models/basic-pitch/${topo.weightsManifest[0].paths[0]}`, count),
     }));
+
+    const f0 = {}, f0Bytes = await fetchBytes(`${base}models/swift-f0/model.bin`, count);
+    for (const e of await json('models/swift-f0/model.json')) f0[e.name] = { shape: e.shape, data: new Float32Array(f0Bytes, e.offset, e.shape.reduce((a, b) => a * b, 1)) };
+    for (const k in f0) if (k.startsWith('conv')) f0[k] = tf.tensor(f0[k].data, f0[k].shape);
 
     async function separateChunk(mag) {
       const x = tf.tensor4d(mag, [1, 512, 1024, 2]), out = [];
@@ -100,7 +104,36 @@
       }
       return { frames, onsets };
     }
-    return { separateChunk, pitch };
+    // 한 음씩 나는 소리의 음높이 곡선. swift-f0 0.3.0의 계산을 그대로 옮겼다. 16ms마다 {hz, conf}를 돌려준다.
+    const PADS = [[1, 1, 1], [3, 1, 1], [3, 1, 1], [51, 0, 17], [51, 0, 17], [54, 0, 27], [54, 0, 27], [40, 0, 40], [40, 0, 40], [48, 0, 48], [48, 0, 48], [6, 1, 2], [6, 1, 2]]; // 위아래 여백, 좌우 여백, 간격
+    async function melody(x, progress) {
+      const BINS = 128, CHUNK = 1875, FROM = 75, TO = 1200, { spectra, frames } = Engine.multiSpectra(x, f0), hz = new Float32Array(frames), conf = new Float32Array(frames);
+      const conv = (t, i, top, bottom, side, gap = 1) => tf.conv2d(tf.pad(t, [[0, 0], [top, bottom], [side, side], [0, 0]]), f0[`conv${i}/kernel`], 1, 'valid', 'NHWC', [gap, 1]).add(f0[`conv${i}/bias`]);
+      const same = (t, i) => conv(t, i, PADS[i][0], PADS[i][0], PADS[i][1], PADS[i][2]);
+      for (let start = 0; start < frames; start += CHUNK) {
+        const end = Math.min(frames, start + CHUNK), a = Math.max(0, start - 11), b = Math.min(frames, end + 10), n = b - a;
+        const [scoreT, confT] = tf.tidy(() => {
+          const input = tf.tensor4d(spectra.subarray(a * BINS * 3, b * BINS * 3), [1, n, BINS, 3]).transpose([0, 2, 1, 3]);
+          let t = tf.relu(same(input, 0));
+          for (let i = 1; i < 13; i += 2) t = tf.relu(t.add(same(tf.relu(same(t, i)), i + 1)));
+          t = tf.relu(conv(t.slice([0, 0, 0, 0], [1, 96, n, 12]), 13, 1, 0, 1));
+          const voiced = tf.concat([conv(t, 14, 2, 2, 0).max(1), input.mean([1, 3]).expandDims(2)], 2).expandDims(1);
+          return [conv(t, 15, 0, 0, 0).reshape([95, n]).transpose(), tf.sigmoid(conv(tf.relu(conv(voiced, 16, 0, 0, 1)), 17, 0, 0, 0)).reshape([n])];
+        });
+        const [score, c] = await Promise.all([scoreT.data(), confT.data()]), table = f0.hz.data, ok = k => k >= 0 && k < 95 && table[k] >= FROM && table[k] <= TO;
+        tf.dispose([scoreT, confT]);
+        for (let t = start; t < end; t++) {
+          const row = (t - a) * 95;
+          let any = 0, best = -1, sum = 0, log = 0;
+          for (let k = 0; k < 95; k++) { if (score[row + k] > score[row + any]) any = k; if (ok(k) && (best < 0 || score[row + k] > score[row + best])) best = k; }
+          for (let k = best - 1; k <= best + 1; k++) if (ok(k)) { const w = Math.exp(score[row + k] - score[row + best]); sum += w; log += w * Math.log(table[k]); }
+          hz[t] = Math.exp(log / sum); conf[t] = ok(any) ? c[t - a] : 0;
+        }
+        progress(end / frames);
+      }
+      return { hz, conf };
+    }
+    return { separateChunk, pitch, melody };
   }
   globalThis.Nets = { pickBackend, load };
 })();

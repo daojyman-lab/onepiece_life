@@ -36,7 +36,7 @@ async function convert({ id, load: [l, r], inst, opt }) {
   const slow = m.backend === 'wasm' ? ' (그래픽 가속이 없어 오래 걸립니다)' : '';
   say('보컬·드럼·베이스·반주로 나누는 중' + slow, 0);
   const stems = await Engine.separate(l, r, m.separateChunk, p => say('보컬·드럼·베이스·반주로 나누는 중' + slow, p));
-  const sheet = await Engine.transcribe(stems, m.pitch, p => say('파트별로 MIDI 악보 만드는 중', p));
+  const sheet = await Engine.transcribe(stems, m, p => say('파트별로 MIDI 악보 만드는 중', p));
   say('가상악기로 연주하는 중', .1);
   raw = sheet;
   score = build(opt);
