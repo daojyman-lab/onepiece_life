@@ -71,7 +71,8 @@ canvas{display:block;width:100%;height:220px;image-rendering:pixelated}
 .row select{font:inherit;color:inherit;width:100%;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
 .options{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:16px}
 .snap{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
-.snap input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+.snap input[type=number]{width:4.6em;font:inherit;padding:4px 8px;background:#fff;border:1px solid var(--line);border-radius:6px}
+.snap input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--ink)}
 .save{display:flex;gap:8px;margin-top:20px}
 .btn.alt{background:transparent;color:var(--ink)}
 .btn.alt:hover:not(:disabled){background:var(--shell-hi)}
@@ -135,6 +136,7 @@ footer p+p{margin-top:6px}
         <label class="snap"><input type="checkbox" id="snap" checked> 악기들을 같은 박자에 맞추기</label>
         <label class="snap"><input type="checkbox" id="beat"> 4박 킥 비트로 바꾸기</label>
         <label class="snap"><input type="checkbox" id="chop"> 화음 잘게 썰기</label>
+        <span class="snap"><label class="snap"><input type="checkbox" id="fast"> 빠르기 바꾸기</label><input type="number" id="bpm" min="60" max="180" step="1" value="125" inputmode="numeric" aria-label="바꿀 빠르기"> BPM</span>
       </div>
       <div class="save">
         <button type="button" class="btn" id="save">WAV로 저장</button>
@@ -169,8 +171,8 @@ const PARTS = [
 ];
 // 사운드를 고르면 함께 바뀌는 값
 const SOUNDS = {
-  sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false },
-  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true },
+  sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false, fast: false },
+  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true, fast: true },
 };
 let worker = null, ctx = null, graph = null, sources = [], playing = false, startedAt = 0, offset = 0;
 let job = 0, song = null; // song: {name, dur, score, voice, parts: {lead, chord, bass, drums}}
@@ -200,19 +202,19 @@ for (const [key, label, color, level, choices] of PARTS) {
 }
 
 const sound = () => document.querySelector('[name=sound]:checked').value;
-const options = () => ({ snap: $('snap').checked, beat: $('beat').checked, chop: $('chop').checked });
+const options = () => ({ snap: $('snap').checked, beat: $('beat').checked, chop: $('chop').checked, tempo: $('fast').checked ? Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)) : 0 });
 const rebuild = () => { if (song && song.score) worker.postMessage({ id: job, parts: ['lead', 'chord', 'bass', 'drums', 'pump'], inst, opt: options() }); };
 function applySound() {
   const S = SOUNDS[sound()];
   Object.assign(inst, S.inst); Object.assign(levels, S.levels);
   for (const row of $('mix').children) { const k = row.dataset.part, s = row.querySelector('select'); row.querySelector('input').value = levels[k]; if (s) s.value = inst[k]; }
-  $('beat').checked = S.beat; $('chop').checked = S.chop;
+  $('beat').checked = S.beat; $('chop').checked = S.chop; $('fast').checked = S.fast;
   if (graph) graph.set(levels);
   rebuild();
 }
 applySound();
 $('sounds').onchange = applySound;
-$('options').onchange = rebuild;
+$('options').onchange = e => { if (e.target.id === 'bpm') { $('bpm').value = Math.min(180, Math.max(60, Math.round(+$('bpm').value) || 125)); if (!$('fast').checked) return; } rebuild(); };
 
 /* ---------- 입력 ---------- */
 class UserError extends Error {}
@@ -236,9 +238,12 @@ function boot() {
   worker.onmessage = ({ data: d }) => {
     if (d.id !== job || !song) return;
     if (d.type === 'progress') status(d.stage, d.p);
-    else if (d.type === 'score') { song.score = d.score; song.dur = d.score.dur; song.parts ||= {}; if (d.voice) song.voice = toBuffer(d.voice, VOICE); else show(); }
+    else if (d.type === 'score') {
+      if (playing) { stop(); song.resume = true; }
+      if (song.score) offset *= d.score.dur / song.dur; // 빠르기가 바뀌어도 듣던 대목을 지킨다
+      song.score = d.score; song.dur = d.score.dur; song.parts ||= {}; if (d.voice) song.voice = toBuffer(d.voice, VOICE); if (!$('deck').hidden) show(); }
     else if (d.type === 'part') { song.parts[d.part] = toBuffer(d.pcm, d.part === 'pump' ? PUMP : OUT); }
-    else if (d.type === 'refresh') { if (playing) { stop(); start(); } }
+    else if (d.type === 'refresh') { if (playing || song.resume) { stop(); song.resume = false; start(); } }
     else if (d.type === 'done') { status(''); show(); }
     else if (d.type === 'midi') saveFile(new Blob([d.bytes], { type: 'audio/midi' }), '.mid');
     else if (d.type === 'error') fail(WORKER_ERRORS[d.message] ? new UserError(WORKER_ERRORS[d.message]) : new Error(d.message));

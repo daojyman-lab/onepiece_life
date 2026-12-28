@@ -80,6 +80,24 @@ describe('16비트 변환기', () => {
     expect(p[Math.round(4.45 * E.PUMP)]).toBeCloseTo(0, 2);
     for (const kit of ['sfc', 'house']) { const y: Float32Array = E.render(a, 'drums', kit); expect(y.every((v) => Number.isFinite(v) && Math.abs(v) < 3)).toBe(true); }
   });
+  it('빠르기를 바꾸면 음표가 박에 맞게 옮겨지고 목소리도 음높이를 지키며 따라간다', () => {
+    const grid = (bpm: number, sec: number) => Array.from({ length: Math.ceil((sec * bpm) / 60) + 2 }, (_, i) => (i * 60) / bpm - 0.1);
+    const song = (bpm: number) => { const beats = grid(bpm, 12); return { dur: 12, bpm, beats, lead: beats.slice(1, 9).map((t) => ({ t, d: 30 / bpm, m: 69, vel: 1 })), chord: [], bass: [], drums: [{ t: beats[4], kind: 'kick', vel: 1 }] }; };
+    const a = E.retempo(song(100), 125);
+    expect(a.dur).toBeCloseTo(9.6, 5);
+    a.lead.forEach((n: Note, i: number) => { if (i) expect(n.t - a.lead[i - 1].t).toBeCloseTo(0.48, 6); expect(n.d).toBeCloseTo(0.24, 6); });
+    expect(a.beats).toContain(a.drums[0].t);
+    expect(E.retempo(song(70), 125).dur).toBeCloseTo((12 * 140) / 125, 5); // 두 배로 세어 느려진다
+    expect(E.retempo(song(100), 0).dur).toBe(12);
+    // 6초에 시작하는 440Hz → 4.8초에 시작하는 440Hz
+    const x = Float32Array.from({ length: 12 * SR }, (_, i) => (i > 6 * SR ? 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR) : 0)), y: Float32Array = E.stretch(x, a);
+    expect(y.length / SR).toBeCloseTo(9.6, 2);
+    expect(Math.abs(y.findIndex((v) => Math.abs(v) > 0.25) / SR - 4.8)).toBeLessThan(0.03);
+    let cross = 0, power = 0;
+    for (let i = 6 * SR; i < 8 * SR; i++) { if (y[i] <= 0 && y[i + 1] > 0) cross++; power += y[i] ** 2 / (2 * SR); }
+    expect(Math.abs(cross / 2 - 440)).toBeLessThan(3);
+    expect(Math.sqrt(power)).toBeGreaterThan(0.3);
+  });
   it('느리게 차오르는 악기도 같은 때에 들린다', () => {
     const rise = Object.keys(E.INSTRUMENTS).map((name) => {
       const y: Float32Array = E.render({ dur: 1, lead: [{ t: 0.3, d: 0.5, m: 60, vel: 1 }] }, 'lead', name), env: number[] = [];

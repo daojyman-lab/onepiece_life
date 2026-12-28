@@ -1,21 +1,27 @@
 'use strict';
 importScripts('vendor/tf.min.js', 'vendor/tf-backend-wasm.min.js', 'engine.js', 'nets.js');
 
-let models = null, latest = 0, raw = null, score = null;
+let models = null, latest = 0, raw = null, score = null, vocals = null, voiceTempo = null;
 const CANCEL = {};
 onmessage = async ({ data }) => {
   const { id } = data;
   try {
     if (data.load) { latest = id; raw = score = null; await convert(data); }
     else if (score && id === latest) {
-      if (data.opt) { score = build(data.opt); postMessage({ type: 'score', id, score }); }
+      if (data.opt) { score = build(data.opt); sendScore(id, data.opt); }
       for (const p of data.parts) sendPart(id, p, data.inst[p]);
       postMessage({ type: 'refresh', id });
     }
     if (data.midi && score) { const m = Engine.toMidi(score, data.inst); postMessage({ type: 'midi', id, bytes: m }, [m.buffer]); }
   } catch (e) { if (e !== CANCEL) { if (e.message !== 'SILENT') console.error(e); postMessage({ type: 'error', id, message: e.message }); } }
 };
-const build = opt => Engine.arrange(opt.snap ? Engine.quantize(raw) : raw, opt);
+const build = opt => Engine.arrange(Engine.retempo(opt.snap ? Engine.quantize(raw) : raw, opt.tempo), opt);
+function sendScore(id, opt) {
+  const key = opt.tempo && `${opt.tempo}/${opt.snap}`; // 목소리는 빠르기가 바뀔 때만 다시 만든다
+  const voice = key === voiceTempo ? undefined : Engine.brr(Engine.stretch(vocals, score));
+  voiceTempo = key;
+  postMessage({ type: 'score', id, score, voice }, voice ? [voice.buffer] : []);
+}
 function sendPart(id, part, inst) {
   const pcm = Engine.render(score, part, inst);
   postMessage({ type: 'part', id, part, pcm }, [pcm.buffer]);
@@ -34,8 +40,8 @@ async function convert({ id, load: [l, r], inst, opt }) {
   say('가상악기로 연주하는 중', .1);
   raw = sheet;
   score = build(opt);
-  const voice = Engine.brr(stems.vocals);
-  postMessage({ type: 'score', id, score, voice }, [voice.buffer]);
+  vocals = stems.vocals; voiceTempo = undefined;
+  sendScore(id, opt);
   for (const p of ['lead', 'chord', 'bass', 'drums', 'pump']) sendPart(id, p, inst[p]);
   postMessage({ type: 'done', id });
 }

@@ -315,6 +315,34 @@ async function transcribe(stems, pitch, progress = () => {}) {
   return { dur: mix.length / SR, ...findTempo(fluxes(active('drums') ? stems.drums : mix)), hasVoice, lead, chord, bass, drums: active('drums') ? findDrums(fluxes(stems.drums)) : [] };
 }
 
+/* ---------- 빠르기 바꾸기 ----------
+   박마다 간격을 목표 빠르기로 고르게 편다. 반박·두 배로 세는 편이 원곡에 가까우면 그렇게 센다(70BPM → 140으로 보고 125로). */
+function retempo(score, target) {
+  if (!target) return score;
+  const far = m => Math.abs(Math.log(target / (score.bpm * m))), mult = [1, 2, .5].reduce((a, b) => far(b) < far(a) ? b : a);
+  let from = score.beats;
+  if (mult === 2) from = from.flatMap((b, i) => i + 1 < from.length ? [b, (b + from[i + 1]) / 2] : [b]);
+  if (mult === .5) { from = from.filter((_, i) => i % 2 === 0); from.push(2 * from[from.length - 1] - from[from.length - 2]); }
+  const gap = 60 / target, zero = toBeat(from, 0), beats = from.map((_, i) => (i - zero) * gap), move = t => (toBeat(from, t) - zero) * gap;
+  const shift = notes => notes.map(n => { const t = move(n.t); return n.d === undefined ? { ...n, t } : { ...n, t, d: move(n.t + n.d) - t }; });
+  return { ...score, bpm: target, beats, from, dur: move(score.dur), lead: shift(score.lead), chord: shift(score.chord), bass: shift(score.bass), drums: shift(score.drums) };
+}
+// 목소리를 같은 시간표로 늘이거나 줄인다. 음높이는 그대로 두는 WSOLA: 이어 붙일 때 파형이 가장 잘 맞는 자리를 찾는다.
+function stretch(x, score) {
+  if (!score.from) return x;
+  const W = 1024, H = W / 2, R = 300, win = hann(W), y = new Float32Array(Math.ceil(score.dur * SR));
+  let next = 0;
+  for (let o = -H; o < y.length; o += H) {
+    const want = Math.round(toTime(score.from, toBeat(score.beats, Math.max(0, (o + H) / SR))) * SR) - H;
+    let best = want, top = -Infinity;
+    if (o > -H) for (let c = want - R; c <= want + R; c += 4) { let s = 0; for (let i = 0; i < H; i += 4) s += (x[c + i] || 0) * (x[next + i] || 0); if (s > top) { top = s; best = c; } }
+    if (top === 0) best = want;
+    for (let i = Math.max(0, -o); i < W && o + i < y.length; i++) y[o + i] += (x[best + i] || 0) * win[i];
+    next = best + H;
+  }
+  return y;
+}
+
 /* ---------- 하우스 편곡 ----------
    beat: 원곡 드럼 대신 4박 킥 비트를 깐다. chop: 길게 이어지는 화음을 16분음표 단위로 썰어 다시 친다. */
 function arrange(score, { beat, chop }) {
@@ -565,4 +593,4 @@ function render(score, part, instrument) {
   return y;
 }
 
-globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, arrange, toMidi, brr, render };
+globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };
