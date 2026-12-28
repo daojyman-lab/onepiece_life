@@ -407,6 +407,59 @@ function stretch(x, score) {
   return y;
 }
 
+/* ---------- 악보 다듬기 ----------
+   tidy: 채보가 잘게 끊어 놓은 음을 잇고 베이스의 빈 곳을 채운다. octave: 멜로디를 옮길 옥타브 수, 'auto'면 반주 위로 올라오게 고른다. */
+function joinNotes(notes, gap, isPiece) {
+  const out = [], last = new Map();
+  for (const n of notes) {
+    const p = last.get(n.m), hole = p ? n.t - p.t - p.d : Infinity;
+    // 이어진 음보다 또렷이 세게 치면 진짜로 다시 친 음이다
+    if (p && hole < gap && n.vel <= p.vel * 1.12 && isPiece(p, n)) { p.d = Math.max(p.d, n.t + n.d - p.t); continue; }
+    const c = { ...n };
+    out.push(c); last.set(n.m, c);
+  }
+  return out;
+}
+function fillBass(bass, chord, beats) {
+  const out = [], beatAt = t => toBeat(beats, t);
+  bass.forEach((n, i) => {
+    const c = { ...n }, next = bass[i + 1];
+    out.push(c);
+    if (!next) return;
+    const from = beatAt(n.t + n.d), hole = beatAt(next.t) - from;
+    if (hole <= .02) return;
+    if (hole <= .5) { c.d = next.t - n.t; return; } // 짧은 틈은 앞 음을 늘인다
+    if (hole > 8) return; // 원곡이 일부러 비운 긴 구간은 둔다
+    for (let b = Math.ceil(from - .13); b < beatAt(next.t) - .13; b++) {
+      const t = Math.max(n.t + n.d, toTime(beats, b)), d = Math.min(next.t, toTime(beats, b + 1)) - t, on = chord.filter(o => o.t < t + d * .6 && o.t + o.d > t + d * .4);
+      if (d < .08 || !on.length) continue; // 화음도 쉬면 함께 쉰다
+      const low = on.reduce((a, o) => o.m < a.m ? o : a), pc = on.some(o => o.m % 12 === n.m % 12) ? n.m % 12 : low.m % 12;
+      const m = [24, 36, 48].map(o => o + pc).reduce((a, x) => Math.abs(x - n.m) < Math.abs(a - n.m) ? x : a);
+      out.push({ t, d: d * .95, m, vel: n.vel * .85 });
+    }
+  });
+  return out;
+}
+function autoOctave(lead) {
+  const total = lead.reduce((s, n) => s + n.d, 0);
+  if (!total) return 0;
+  let sum = 0;
+  const mid = [...lead].sort((a, b) => a.m - b.m).find(n => (sum += n.d) >= total / 2).m;
+  return clamp(Math.ceil((67 - mid) / 12), 0, 2);
+}
+function polish(score, { tidy, octave = 0 }) {
+  let { lead, chord, bass, beats } = score;
+  if (tidy) {
+    const beat = 60 / score.bpm;
+    chord = joinNotes(chord, .07, (a, b) => Math.min(a.d, b.d) < beat * .55);
+    lead = joinNotes(lead, .03, (a, b) => Math.min(a.d, b.d) < .11); // 음절보다 짧은 조각만 잇는다
+    bass = fillBass(joinNotes(bass, .07, (a, b) => Math.min(a.d, b.d) < beat * .3), chord, beats);
+  }
+  const up = 12 * (octave === 'auto' ? autoOctave(lead) : octave);
+  if (up) lead = lead.map(n => ({ ...n, m: clamp(n.m + up, 36, 100) }));
+  return { ...score, lead, chord, bass };
+}
+
 /* ---------- 하우스 편곡 ----------
    beat: 원곡 드럼 대신 4박 킥 비트를 깐다. chop: 길게 이어지는 화음을 16분음표 단위로 썰어 다시 친다.
    bright: 화음을 분산화음으로 풀어 얹고, 비트를 브레이크비트로 깔고, 마지막에는 멜로디를 옥타브로 겹친다.
@@ -482,8 +535,17 @@ function arrange(score, { beat, chop, bright, build }) {
   return out;
 }
 
+// 반주를 고음·중음·저음으로 나눈다. 곡마다 음역이 달라 울린 시간의 1/3, 2/3 지점에서 자르되 상식적인 범위를 벗어나지 않는다.
+function splitChord(score) {
+  const all = [...score.chord].sort((a, b) => a.m - b.m), total = all.reduce((s, n) => s + n.d, 0);
+  const cut = (part, lo, hi) => { let sum = 0; const n = all.find(x => (sum += x.d) >= total * part); return clamp(n ? n.m : lo, lo, hi); };
+  const a = cut(1 / 3, 52, 58), b = Math.max(a + 5, cut(2 / 3, 62, 69));
+  return { ...score, high: score.chord.filter(n => n.m >= b), chord: score.chord.filter(n => n.m >= a && n.m < b), low: score.chord.filter(n => n.m < a) };
+}
+
 /* ---------- MIDI 파일 ---------- */
 const PROGRAM = { flute: 73, trumpet: 56, oboe: 68, synth: 80, strings: 48, piano: 0, harp: 46, organ: 19, guitar: 24, slap: 36, finger: 33,
+  nes50: 80, nes25: 80, nes12: 80, nestri: 38,
   hpiano: 1, horgan: 17, saw: 81, pluck: 84, pulse: 80, anthem: 81, glow: 90, bell: 98, fmbass: 38, organbass: 39 };
 const DRUM_KEY = { kick: 36, snare: 38, clap: 39, hat: 42, open: 46 };
 function toMidi(score, inst) {
@@ -502,11 +564,12 @@ function toMidi(score, inst) {
   };
   // 박마다 빠르기를 적어 악보의 마디선과 실제 연주 시각을 함께 맞춘다
   const tempo = score.beats.slice(1).flatMap((b, i) => { const m = meta(81, be(Math.round((b - score.beats[i]) * 1e6), 3)); return i ? [...vlq(PPQ), ...m.slice(1)] : m; });
+  const extra = [['high', 'High chords', 4], ['low', 'Low chords', 5], ['arp', 'Arpeggio', 3]].filter(([k]) => score[k]).map(([k, name, ch]) => track(name, ch, PROGRAM[inst[k]], score[k]));
   const parts = [
-    chunk('MThd', [...be(1, 2), ...be(score.arp ? 6 : 5, 2), ...be(PPQ, 2)]),
+    chunk('MThd', [...be(1, 2), ...be(5 + extra.length, 2), ...be(PPQ, 2)]),
     chunk('MTrk', [...meta(88, [4, 2, 24, 8]), ...tempo, ...meta(47, [])]),
     track('Melody', 0, PROGRAM[inst.lead], score.lead), track('Chords', 1, PROGRAM[inst.chord], score.chord), track('Bass', 2, PROGRAM[inst.bass], score.bass),
-    ...(score.arp ? [track('Arpeggio', 3, PROGRAM[inst.arp], score.arp)] : []),
+    ...extra,
     track('Drums', 9, null, score.drums.map(d => ({ t: d.t, d: .06, m: DRUM_KEY[d.kind], vel: d.vel }))),
   ];
   return Uint8Array.from(parts.flat());
@@ -566,6 +629,12 @@ const INSTRUMENTS = {
   bell:      { clean: 1, amp: (h, t) => ({ 1: 1, 3: .12, 4: .55 * Math.exp(-t * 5), 7: .35 * Math.exp(-t * 10), 11: .18 * Math.exp(-t * 18) }[h] || 0), sec: .3, loop: 1, env: [.002, .4, 0, .3] },
   fmbass:    { clean: 1, amp: (h, t) => (h === 1 ? 1 : (h % 2 ? .75 : .95) * Math.exp(-(h - 2) / (1.2 + 7 * Math.exp(-t * 13)))), knock: .06, sec: .3, loop: 1, env: [.002, .3, .4, .04] },
   organbass: { clean: 1, amp: (h, t) => ([0, 1, .7, .35, .1, 0, .12][h] || 0) * (h > 2 ? .2 + .8 * Math.exp(-t * 18) : 1), knock: .12, sec: .25, loop: 1, env: [.002, .22, .3, .04] },
+
+  // 8비트 게임기: 사각파 세 가지와 16단계로 깎인 삼각파
+  nes50:  { clean: 1, amp: h => h % 2 / h, sec: .02, loop: 1, env: [.002, .5, .7, .03], vib: .16 },
+  nes25:  { clean: 1, amp: h => Math.sin(Math.PI * h * .25) / h, sec: .02, loop: 1, env: [.002, .4, .6, .03], vib: .12 },
+  nes12:  { clean: 1, amp: h => Math.sin(Math.PI * h * .125) / h, sec: .02, loop: 1, env: [.002, .3, .5, .03], vib: .12 },
+  nestri: { clean: 1, steps: 7.5, amp: h => h % 2 ? (h % 4 === 1 ? 1 : -1) / h ** 2 : 0, sec: .02, loop: 1, env: [.002, 1, 1, .015] },
 };
 function makeNoise(seed) { return () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed | 0) / 2147483648; }; }
 const samples = new Map();
@@ -593,6 +662,7 @@ function sampleFor(name, m) {
   for (let i = 0; i < len; i++) {
     const t = i / rate;
     x[i] /= peak;
+    if (I.steps) x[i] = (Math.floor(x[i] * I.steps * .999) + .5) / I.steps;
     lp += (noise() - lp) * .35;
     if (I.knock) x[i] += noise() * I.knock * Math.exp(-t / .006);
     if (I.breath && i < start) x[i] += lp * (I.breath + .25 * Math.exp(-t / .03));
@@ -681,9 +751,20 @@ function houseKit(type) {
     default: return { kick: kick(.36, [49, 60, .045, 210, .16, 2.4, .25]), clap: clap(1250, .55, .07, .75), snare: snare(190, .5, .05, .3, .06, 2200), ...hats(cymbal(METAL, .1, 5000), .013, .075, .26) };
   }
 }
-const KITS = ['sfc', 'k909', 'k808', 'k707', 'lofi', 'hard'];
+// 8비트 드럼: 15비트 시프트 레지스터 잡음과 뚝 떨어지는 삼각파
+function nesKit() {
+  const noise = rate => { let r = 1, acc = 0, v = 1; return () => { acc += rate / OUT; while (acc >= 1) { acc--; r = (r >> 1) | (((r ^ (r >> 1)) & 1) << 14); v = r & 1 ? 1 : -1; } return v; }; };
+  const make = (sec, fn) => Float32Array.from({ length: Math.floor(sec * OUT) }, (_, i) => fn(i / OUT));
+  const step = v => Math.ceil(v * 15) / 15 * (v > .03); // 음량도 16단계
+  const hit = (sec, rate, ring, gain) => { const n = noise(rate); return make(sec, t => n() * gain * step(Math.exp(-t / ring))); };
+  let ph = 0;
+  const tick = noise(9000), kick = make(.16, t => { ph = (ph + (48 + 190 * Math.exp(-t / .025)) / OUT) % 1; return .95 * Math.round((4 * Math.abs(ph - .5) - 1) * 7.5) / 7.5 * Math.min(1, (.16 - t) / .03) + tick() * .25 * step(Math.exp(-t / .006)); });
+  const snare = hit(.2, 11000, .05, .5);
+  return { kick, snare, clap: snare, hat: hit(.05, 30000, .012, .22), open: hit(.2, 30000, .06, .2) };
+}
+const KITS = ['nes', 'sfc', 'k909', 'k808', 'k707', 'lofi', 'hard'];
 function playDrums(hits, name, N) {
-  const kit = kits[name] ||= name === 'sfc' ? sfcKit() : houseKit(name), out = new Float32Array(N);
+  const kit = kits[name] ||= name === 'sfc' ? sfcKit() : name === 'nes' ? nesKit() : houseKit(name), out = new Float32Array(N);
   for (const h of hits) { const y = kit[h.kind], b = Math.round(h.t * OUT); for (let i = 0; i < y.length && b + i < N; i++) out[b + i] += y[i] * h.vel; }
   return out;
 }
@@ -697,14 +778,33 @@ function pumpCurve(score) {
   }
   return y;
 }
-const LEVEL = { lead: .16, chord: .11, bass: .16, drums: .15, arp: .08 };
+const LEVEL = { lead: .16, chord: .09, bass: .16, drums: .15, arp: .08, high: .085, low: .08 };
+// 원곡의 크고 작음은 남기되 차이를 절반쯤으로 줄인다. 약 3초 동안의 평균 음량을 따라간다.
+function level(y) {
+  const H = OUT / 20, n = Math.ceil(y.length / H), p = new Float64Array(n), R = 30;
+  for (let i = 0; i < y.length; i++) p[i / H | 0] += y[i] ** 2 / H;
+  const heard = p.filter(v => v > 1e-5);
+  if (!heard.length) return;
+  const mean = heard.reduce((a, b) => a + b) / heard.length, g = new Float32Array(n + 1);
+  for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = Math.max(0, i - R); k <= Math.min(n - 1, i + R); k++) if (p[k] > 1e-5) { s += p[k]; c++; } g[i] = c ? clamp((mean / (s / c)) ** .3, .5, 2) : 1; }
+  g[n] = g[n - 1];
+  for (let i = 0; i < y.length; i++) { const k = i / H | 0, f = i / H - k; y[i] *= g[k] + (g[k + 1] - g[k]) * f; }
+}
+// 멜로디가 울리는 동안 반주를 약 3dB 낮춘다
+function makeRoom(y, lead) {
+  const want = new Uint8Array(y.length), a = 1 / (.06 * OUT);
+  for (const n of lead) want.fill(1, Math.max(0, Math.round((n.t - .03) * OUT)), Math.max(0, Math.round((n.t + n.d + .1) * OUT)));
+  for (let i = 0, v = 0; i < y.length; i++) { v += (want[i] - v) * a; y[i] *= 1 - .3 * v; }
+}
 function render(score, part, instrument) {
   if (part === 'pump') return pumpCurve(score);
   const N = Math.ceil(score.dur * OUT), y = part === 'drums' ? playDrums(score.drums, instrument, N) : playNotes(score[part] || [], instrument, N);
+  if (part !== 'drums') level(y);
   let s = 0, n = 0; // 울리는 구간의 평균 음량을 파트별 기준에 맞춘다
   for (const v of y) if (Math.abs(v) > .005) { s += v * v; n++; }
   if (n) { const g = LEVEL[part] / Math.sqrt(s / n); for (let i = 0; i < N; i++) y[i] *= g; }
+  if (part === 'high' || part === 'chord' || part === 'low') makeRoom(y, score.lead);
   return y;
 }
 
-globalThis.Engine = { OUT, PUMP, KITS, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, resample, multiSpectra, singingNotes, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };
+globalThis.Engine = { OUT, PUMP, KITS, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, resample, multiSpectra, singingNotes, transcribe, monophonic, polyphonic, quantize, retempo, stretch, polish, arrange, splitChord, toMidi, brr, render };

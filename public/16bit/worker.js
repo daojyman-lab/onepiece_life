@@ -15,7 +15,7 @@ onmessage = async ({ data }) => {
     if (data.midi && score) { const m = Engine.toMidi(score, data.inst); postMessage({ type: 'midi', id, bytes: m }, [m.buffer]); }
   } catch (e) { if (e !== CANCEL) { if (e.message !== 'SILENT') console.error(e); postMessage({ type: 'error', id, message: e.message }); } }
 };
-const build = opt => Engine.arrange(Engine.retempo(opt.snap ? Engine.quantize(raw) : raw, opt.tempo), opt);
+const build = opt => Engine.splitChord(Engine.arrange(Engine.polish(Engine.retempo(opt.snap ? Engine.quantize(raw) : raw, opt.tempo), opt), opt));
 function sendScore(id, opt) {
   const key = opt.tempo && `${opt.tempo}/${opt.snap}`; // 목소리는 빠르기가 바뀔 때만 다시 만든다
   const voice = key === voiceTempo ? undefined : Engine.brr(Engine.stretch(vocals, score));
@@ -42,6 +42,6 @@ async function convert({ id, load: [l, r], inst, opt }) {
   score = build(opt);
   vocals = stems.vocals; voiceTempo = undefined;
   sendScore(id, opt);
-  for (const p of ['lead', 'chord', 'arp', 'bass', 'drums', 'pump']) sendPart(id, p, inst[p]);
+  for (const p of ['lead', 'high', 'chord', 'low', 'arp', 'bass', 'drums', 'pump']) sendPart(id, p, inst[p]);
   postMessage({ type: 'done', id });
 }

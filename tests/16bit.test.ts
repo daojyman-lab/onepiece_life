@@ -96,6 +96,37 @@ describe('16비트 변환기', () => {
     const midi: Uint8Array = E.toMidi(a, { lead: 'anthem', chord: 'glow', arp: 'pluck', bass: 'fmbass' });
     expect([midi[11], String.fromCharCode(...midi).split('MTrk').length - 1]).toEqual([6, 6]);
   });
+  it('끊긴 음을 잇되 다시 친 음은 남기고, 멜로디를 반주 위로 올린다', () => {
+    const beats = Array.from({ length: 34 }, (_, i) => i * 0.5), N = (t: number, d: number, m: number, vel = 0.8) => ({ t, d, m, vel });
+    const src = { dur: 16, bpm: 120, beats, drums: [],
+      lead: [N(0, 0.5, 62), N(0.5, 0.5, 62), N(1, 0.06, 64), N(1.06, 0.6, 64)],
+      chord: [N(0, 0.2, 60), N(0.25, 0.7, 60), N(1, 0.2, 60, 1), N(2, 1, 60), N(3, 1, 60), N(4, 4, 64)],
+      bass: [N(0, 0.4, 36), N(0.5, 1.5, 36), N(3, 0.5, 41), N(12, 1, 36)] };
+    const p = E.polish(src, { tidy: true, octave: 'auto' });
+    expect(p.lead.map((n: Note) => [n.m, +n.d.toFixed(2)])).toEqual([[74, 0.5], [74, 0.5], [76, 0.66]]);
+    expect(p.chord.map((n: Note) => n.t)).toEqual([0, 1, 2, 3, 4]);
+    expect(p.bass.slice(0, 5).map((n: Note) => [n.t, n.m])).toEqual([[0, 36], [0.5, 36], [2, 36], [2.5, 36], [3, 41]]);
+    expect(p.bass.filter((n: Note) => n.t > 3.5 && n.t < 12).length).toBe(0); // 긴 공백은 채우지 않는다
+    for (let i = 1; i < p.bass.length; i++) expect(p.bass[i].t).toBeGreaterThanOrEqual(p.bass[i - 1].t + p.bass[i - 1].d - 1e-6);
+    expect(E.polish(src, { tidy: false, octave: 0 })).toEqual(src);
+    expect(E.polish({ ...src, lead: [N(0, 1, 74)] }, { octave: 'auto' }).lead[0].m).toBe(74);
+  });
+  it('반주를 고음·중음·저음으로 빠짐없이 나누고 MIDI에도 따로 적는다', () => {
+    const chord = [43, 48, 55, 60, 64, 67, 72, 76].map((m, i) => ({ t: i * 0.1, d: 1, m, vel: 1 })), beats = Array.from({ length: 6 }, (_, i) => i * 0.5);
+    const p = E.splitChord({ dur: 2, bpm: 120, beats, lead: [], bass: [], drums: [], chord });
+    expect([...p.low, ...p.chord, ...p.high].map((n: Note) => n.m)).toEqual(chord.map((n) => n.m));
+    for (const k of ['low', 'chord', 'high']) expect(p[k].length).toBeGreaterThan(1);
+    const midi: Uint8Array = E.toMidi(p, { lead: 'flute', high: 'harp', chord: 'strings', low: 'guitar', bass: 'slap' });
+    expect([midi[11], String.fromCharCode(...midi).split('MTrk').length - 1]).toEqual([7, 7]);
+    expect(E.splitChord({ chord: [] }).high).toEqual([]);
+  });
+  it('구간마다 다른 음량 차이를 줄인다', () => {
+    const notes = (vel: (i: number) => number) => Array.from({ length: 40 }, (_, i) => ({ t: i * 0.5, d: 0.45, m: 60, vel: vel(i) }));
+    const y: Float32Array = E.render({ dur: 20, lead: notes((i) => (i < 20 ? 0.3 : 1)), chord: [] }, 'lead', 'nes50'), rms = (a: number, b: number) => Math.sqrt(y.slice(a * E.OUT, b * E.OUT).reduce((s, v) => s + v * v, 0));
+    const ratio = rms(13, 17) / rms(3, 7);
+    expect(ratio).toBeGreaterThan(1.3);
+    expect(ratio).toBeLessThan(2.4);
+  });
   it('빠르기를 바꾸면 음표가 박에 맞게 옮겨지고 목소리도 음높이를 지키며 따라간다', () => {
     const grid = (bpm: number, sec: number) => Array.from({ length: Math.ceil((sec * bpm) / 60) + 2 }, (_, i) => (i * 60) / bpm - 0.1);
     const song = (bpm: number) => { const beats = grid(bpm, 12); return { dur: 12, bpm, beats, lead: beats.slice(1, 9).map((t) => ({ t, d: 30 / bpm, m: 69, vel: 1 })), chord: [], bass: [], drums: [{ t: beats[4], kind: 'kick', vel: 1 }] }; };
