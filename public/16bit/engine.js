@@ -426,8 +426,8 @@ const INSTRUMENTS = {
   // 레트로 하우스: 90년대 하우스의 건반·오르간과 톱니파 스탭을 합성으로 흉내 낸 소리. clean은 BRR 없이 밝게 재생한다.
   hpiano:    { clean: 1, amp: (h, t) => 1 / h ** .85 * Math.exp(-t * h * .9) * (h % 5 === 0 ? .4 : 1), knock: .16, sec: .45, loop: 128, chorus: .22, env: [.002, .5, 0, .09] },
   horgan:    { clean: 1, amp: (h, t) => ([0, 1, .55, .7, .12, 0, .3, 0, .22][h] || 0) * (h > 2 ? .35 + .65 * Math.exp(-t * 14) : 1), knock: .1, sec: .3, loop: 1, env: [.002, .2, .4, .05] },
-  saw:       { clean: 1, amp: (h, t) => 1 / h / (1 + (h / (5 + 26 * Math.exp(-t * 9))) ** 4), sec: .4, loop: 128, chorus: .7, env: [.003, .35, .5, .08] },
-  pluck:     { clean: 1, amp: (h, t) => (h % 2 ? 1 : .4) / h / (1 + (h / (2 + 22 * Math.exp(-t * 22))) ** 4), sec: .25, loop: 1, env: [.002, .2, 0, .12] },
+  saw:       { clean: 1, amp: (h, t) => 1 / h / (1 + (h / (14 + 40 * Math.exp(-t * 6))) ** 4), sec: .4, loop: 128, chorus: .7, env: [.003, .35, .5, .08] },
+  pluck:     { clean: 1, amp: (h, t) => (h % 2 ? 1 : .4) / h / (1 + (h / (6 + 34 * Math.exp(-t * 14))) ** 4), sec: .25, loop: 1, env: [.002, .2, 0, .12] },
   pulse:     { clean: 1, amp: h => Math.abs(Math.sin(Math.PI * h * .25)) / h * Math.exp(-h / 30), sec: .02, loop: 1, env: [.003, .22, .55, .06], vib: .12 },
   bell:      { clean: 1, amp: (h, t) => ({ 1: 1, 3: .12, 4: .55 * Math.exp(-t * 5), 7: .35 * Math.exp(-t * 10), 11: .18 * Math.exp(-t * 18) }[h] || 0), sec: .3, loop: 1, env: [.002, .4, 0, .3] },
   fmbass:    { clean: 1, amp: (h, t) => (h === 1 ? 1 : (h % 2 ? .75 : .95) * Math.exp(-(h - 2) / (1.2 + 7 * Math.exp(-t * 13)))), knock: .06, sec: .3, loop: 1, env: [.002, .3, .4, .04] },

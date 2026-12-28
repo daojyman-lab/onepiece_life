@@ -170,7 +170,7 @@ const PARTS = [
 // 사운드를 고르면 함께 바뀌는 값
 const SOUNDS = {
   sfc: { inst: { lead: 'flute', chord: 'strings', bass: 'slap', drums: 'sfc' }, levels: { lead: 80, chord: 70, bass: 75, drums: 65, echo: 35, pump: 0 }, beat: false, chop: false },
-  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 78, chord: 72, bass: 74, drums: 88, echo: 40, pump: 75 }, beat: true, chop: true },
+  house: { inst: { lead: 'pluck', chord: 'saw', bass: 'fmbass', drums: 'house' }, levels: { lead: 86, chord: 88, bass: 70, drums: 84, echo: 40, pump: 75 }, beat: true, chop: true },
 };
 let worker = null, ctx = null, graph = null, sources = [], playing = false, startedAt = 0, offset = 0;
 let job = 0, song = null; // song: {name, dur, score, voice, parts: {lead, chord, bass, drums}}
