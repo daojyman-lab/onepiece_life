@@ -78,7 +78,6 @@ describe('16비트 변환기', () => {
     const p: Float32Array = E.render(a, 'pump');
     expect(p[Math.round(4 * E.PUMP)]).toBeCloseTo(-1, 2);
     expect(p[Math.round(4.45 * E.PUMP)]).toBeCloseTo(0, 2);
-    for (const kit of ['sfc', 'house']) { const y: Float32Array = E.render(a, 'drums', kit); expect(y.every((v) => Number.isFinite(v) && Math.abs(v) < 3)).toBe(true); }
   });
   it('빠르기를 바꾸면 음표가 박에 맞게 옮겨지고 목소리도 음높이를 지키며 따라간다', () => {
     const grid = (bpm: number, sec: number) => Array.from({ length: Math.ceil((sec * bpm) / 60) + 2 }, (_, i) => (i * 60) / bpm - 0.1);
@@ -97,6 +96,19 @@ describe('16비트 변환기', () => {
     for (let i = 6 * SR; i < 8 * SR; i++) { if (y[i] <= 0 && y[i + 1] > 0) cross++; power += y[i] ** 2 / (2 * SR); }
     expect(Math.abs(cross / 2 - 440)).toBeLessThan(3);
     expect(Math.sqrt(power)).toBeGreaterThan(0.3);
+  });
+  it('드럼 종류마다 깨지지 않고 서로 다른 소리를 낸다', () => {
+    const out = E.KITS.map((kit: string) => ['kick', 'snare', 'clap', 'hat', 'open'].map((kind) => {
+      const y: Float32Array = E.render({ dur: 1, drums: [{ t: 0.1, kind, vel: 1 }] }, 'drums', kit);
+      expect(y.every((v) => Number.isFinite(v) && Math.abs(v) < 3)).toBe(true);
+      expect(Math.max(...y.map(Math.abs))).toBeGreaterThan(0.1);
+      return y;
+    }));
+    for (let a = 0; a < out.length; a++) for (let b = 0; b < a; b++) {
+      let same = 0, pa = 0, pb = 0;
+      out[a][0].forEach((v: number, i: number) => { same += v * out[b][0][i]; pa += v * v; pb += out[b][0][i] ** 2; });
+      expect(same / Math.sqrt(pa * pb)).toBeLessThan(0.95);
+    }
   });
   it('느리게 차오르는 악기도 같은 때에 들린다', () => {
     const rise = Object.keys(E.INSTRUMENTS).map((name) => {

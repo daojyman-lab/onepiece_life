@@ -618,22 +618,30 @@ function sfcKit() {
   kit.clap = kit.snare;
   return kit;
 }
-function houseKit() { // 909 계열의 단단한 킥과 박수, 금속성 하이햇
-  const noise = makeNoise(0x3c6ef35), make = (sec, fn) => { const x = new Float32Array(Math.floor(sec * OUT)); for (let i = 0; i < x.length; i++) x[i] = fn(i / OUT) * Math.min(1, (x.length - i) / 200); return x; };
-  let ph = 0;
+// 하우스 드럼. 모두 합성이며 기종 이름은 소리의 성격을 가리킨다.
+function houseKit(type) {
+  const noise = makeNoise(0x3c6ef35), sin = x => Math.sin(2 * Math.PI * x);
+  const make = (sec, fn) => { const x = new Float32Array(Math.floor(sec * OUT)); for (let i = 0; i < x.length; i++) x[i] = fn(i / OUT) * Math.min(1, (x.length - i) / 200); return x; };
   const band = (f, q) => { let lo = 0, bp = 0; const c = 2 * Math.sin(Math.PI * f / OUT); return x => { lo += c * bp; const hi = x - lo - q * bp; bp += c * hi; return [bp, hi]; }; };
-  const clapF = band(1250, .55), snF = band(2200, .9), metal = [2050, 3070, 4140, 5410, 6350, 8210], phase = metal.map(() => 0);
-  const hatF = band(5000, .8), cymbal = () => { let v = 0; metal.forEach((f, i) => { phase[i] = (phase[i] + f / OUT) % 1; v += phase[i] < .5 ? .1 : -.1; }); return hatF(v + noise() * .45)[1]; };
-  return {
-    kick: make(.36, t => { ph += (49 + 60 * Math.exp(-t / .045) + 210 * Math.exp(-t / .009)) / OUT; return .85 * Math.tanh(2.4 * Math.sin(2 * Math.PI * ph) * Math.exp(-t / .16)) + noise() * .25 * Math.exp(-t / .002); }),
-    clap: make(.3, t => { const burst = [0, .011, .022].reduce((a, o) => a + (t >= o ? Math.exp(-(t - o) / .004) : 0), 0) + (t >= .03 ? .8 * Math.exp(-(t - .03) / .07) : 0); return clapF(noise() * burst)[0] * .75; }),
-    snare: make(.2, t => Math.sin(2 * Math.PI * (190 + 90 * Math.exp(-t / .012)) * t) * .5 * Math.exp(-t / .05) + snF(noise())[1] * .3 * Math.exp(-t / .06)),
-    hat: make(.06, t => cymbal() * .26 * Math.exp(-t / .013)),
-    open: make(.24, t => cymbal() * .2 * Math.exp(-t / .075)),
-  };
+  // [끝 높이, 휘는 폭, 휘는 시간, 때리는 폭, 울림, 찌그러짐, 딱 소리]
+  const kick = (sec, [f, bend, tb, snap, ring, drive, click]) => { let ph = 0; return make(sec, t => { ph += (f + bend * Math.exp(-t / tb) + snap * Math.exp(-t / .009)) / OUT; return .85 * Math.tanh(drive * sin(ph) * Math.exp(-t / ring)) + noise() * click * Math.exp(-t / .002); }); };
+  const clap = (f, q, ring, gain) => { const flt = band(f, q); return make(ring * 4, t => { const burst = [0, .011, .022].reduce((a, o) => a + (t >= o ? Math.exp(-(t - o) / .004) : 0), 0) + (t >= .03 ? .8 * Math.exp(-(t - .03) / ring) : 0); return flt(noise() * burst)[0] * gain; }); };
+  const snare = (f, tone, body, hiss, ring, cut) => { const flt = band(cut, .9); return make(ring * 3.4, t => sin((f + 90 * Math.exp(-t / .012)) * t) * tone * Math.exp(-t / body) + flt(noise())[1] * hiss * Math.exp(-t / ring)); };
+  const cymbal = (partials, metal, cut) => { const phase = partials.map(() => 0), flt = band(cut, .8); return () => { let v = 0; partials.forEach((p, i) => { phase[i] = (phase[i] + p / OUT) % 1; v += phase[i] < .5 ? metal : -metal; }); return flt(v + noise() * (.55 - metal))[1]; }; };
+  const hats = (c, closed, open, gain) => ({ hat: make(.06, t => c() * gain * Math.exp(-t / closed)), open: make(open * 3.2, t => c() * gain * .77 * Math.exp(-t / open)) });
+  const crush = (kit, hold, steps) => { for (const k in kit) kit[k] = kit[k].map((v, i, a) => Math.round(a[i - i % hold] * steps) / steps); return kit; };
+  const METAL = [2050, 3070, 4140, 5410, 6350, 8210];
+  switch (type) {
+    case 'k808': return { kick: kick(.75, [46, 14, .06, 90, .3, 1.5, .08]), clap: clap(1050, .5, .1, .8), snare: snare(175, .55, .07, .2, .05, 2600), ...hats(cymbal([1640, 2470, 3260, 4100, 5230, 6170], .09, 6200), .018, .13, .2) };
+    case 'k707': return crush({ kick: kick(.2, [62, 70, .02, 120, .075, 1.8, .4]), clap: clap(1500, .7, .05, .85), snare: snare(215, .6, .045, .32, .055, 1800), ...hats(cymbal(METAL, .05, 5600), .016, .09, .26) }, 2, 48);
+    case 'lofi': return crush({ kick: kick(.26, [56, 48, .035, 60, .1, 2.2, .5]), clap: clap(900, .8, .06, .9), snare: snare(195, .7, .07, .4, .08, 1100), ...hats(cymbal(METAL, .02, 3600), .02, .11, .24) }, 3, 20);
+    case 'hard': return { kick: kick(.42, [47, 85, .05, 260, .2, 7, .5]), clap: clap(1700, .45, .09, .8), snare: snare(210, .5, .06, .45, .09, 1900), ...hats(cymbal(METAL, .13, 6000), .015, .1, .24) };
+    default: return { kick: kick(.36, [49, 60, .045, 210, .16, 2.4, .25]), clap: clap(1250, .55, .07, .75), snare: snare(190, .5, .05, .3, .06, 2200), ...hats(cymbal(METAL, .1, 5000), .013, .075, .26) };
+  }
 }
+const KITS = ['sfc', 'k909', 'k808', 'k707', 'lofi', 'hard'];
 function playDrums(hits, name, N) {
-  const kit = kits[name] ||= name === 'house' ? houseKit() : sfcKit(), out = new Float32Array(N);
+  const kit = kits[name] ||= name === 'sfc' ? sfcKit() : houseKit(name), out = new Float32Array(N);
   for (const h of hits) { const y = kit[h.kind], b = Math.round(h.t * OUT); for (let i = 0; i < y.length && b + i < N; i++) out[b + i] += y[i] * h.vel; }
   return out;
 }
@@ -657,4 +665,4 @@ function render(score, part, instrument) {
   return y;
 }
 
-globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, resample, multiSpectra, singingNotes, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };
+globalThis.Engine = { OUT, PUMP, KITS, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, resample, multiSpectra, singingNotes, transcribe, monophonic, polyphonic, quantize, retempo, stretch, arrange, toMidi, brr, render };
