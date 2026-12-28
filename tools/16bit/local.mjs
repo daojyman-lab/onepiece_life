@@ -1,5 +1,6 @@
 // 16비트 음악 변환기를 내 컴퓨터에서 연다. 유튜브 링크는 이 컴퓨터에 설치된 yt-dlp로 가져온다.
 // 사용: npm run music   (yt-dlp 필요)
+// 켜 두면 공개 사이트에 넣은 유튜브 링크도 이 컴퓨터가 대신 가져온다.
 // 이 컴퓨터(127.0.0.1)에서만 접속된다. 외부에 공개하는 서버로 쓰지 않는다.
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -11,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../public/16bit/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.bin': 'application/octet-stream', '.md': 'text/markdown; charset=utf-8' };
+const SITE = 'https://daojyman-lab.github.io'; // 이 도우미를 부를 수 있는 유일한 외부 사이트
 const MAX_SEC = 480, TIMEOUT = 180_000;
 const INSTALL = 'yt-dlp가 설치되어 있지 않습니다. 터미널에서 pip install -U "yt-dlp[default]" 를 실행한 뒤 다시 시도해 주세요.';
 
@@ -83,8 +85,18 @@ export function start({ port = 8016, tool: custom } = {}) {
       // 다른 웹사이트가 이 서버를 몰래 부르지 못하게 주소와 전용 헤더를 확인한다
       const here = server.address().port;
       if (![`127.0.0.1:${here}`, `localhost:${here}`].includes(req.headers.host)) { res.writeHead(403); return res.end(); }
+      const origin = req.headers.origin;
+      if (origin === SITE) {
+        res.setHeader('access-control-allow-origin', SITE);
+        res.setHeader('access-control-expose-headers', 'x-title');
+        res.setHeader('vary', 'origin');
+      } else if (origin && origin !== `http://${req.headers.host}`) { res.writeHead(403); return res.end(); }
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (path === '/api/youtube') {
+        if (req.method === 'OPTIONS' && origin === SITE) {
+          res.writeHead(204, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'x-16bit, content-type', 'access-control-allow-private-network': 'true', 'access-control-max-age': '600' });
+          return res.end();
+        }
         if (req.method !== 'POST' || req.headers['x-16bit'] !== '1') { res.writeHead(403); return res.end(); }
         return await youtube(req, res, custom);
       }
@@ -100,7 +112,7 @@ export function start({ port = 8016, tool: custom } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   start({ port: +process.env.PORT || 8016 }).then(async s => {
     const url = `http://127.0.0.1:${s.address().port}/`;
-    console.log(`\n16비트 음악 변환기: ${url}\n끄려면 Ctrl+C\n`);
+    console.log(`\n유튜브 도우미가 켜졌습니다. 이 창을 켜 둔 채 아래 주소 중 하나를 여세요.\n\n  공개 사이트: ${SITE}/onepiece_life/16bit/#helper\n  내 컴퓨터:   ${url}\n\n끄려면 Ctrl+C\n`);
     if (!await findTool()) console.log(`${INSTALL}\n`);
   }, e => { console.error(e.code === 'EADDRINUSE' ? '이미 켜져 있거나 8016번 포트를 다른 프로그램이 쓰고 있습니다. PORT=8017 npm run music 처럼 다른 번호로 켜 주세요.' : e); process.exit(1); });
 }
