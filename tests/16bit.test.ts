@@ -79,6 +79,23 @@ describe('16비트 변환기', () => {
     expect(p[Math.round(4 * E.PUMP)]).toBeCloseTo(-1, 2);
     expect(p[Math.round(4.45 * E.PUMP)]).toBeCloseTo(0, 2);
   });
+  it('벅찬 일렉트로는 분산화음을 얹고 비웠다가 터뜨린다', () => {
+    const bars = 40, beats = Array.from({ length: bars * 4 + 2 }, (_, i) => i * 0.5), hold = (m: number) => Array.from({ length: bars }, (_, i) => ({ t: i * 2, d: 2, m, vel: 1 }));
+    const src = { dur: bars * 2, bpm: 120, beats, lead: hold(72), chord: [...hold(60), ...hold(64), ...hold(67)].sort((a, b) => a.t - b.t), bass: hold(36), drums: Array.from({ length: bars * 2 }, (_, i) => ({ t: 0.5 + i, kind: 'snare', vel: 1 })) };
+    const a = E.arrange(src, { beat: true, bright: true, build: true }), inBar = (list: any[], b: number) => list.filter((n) => n.t >= b * 2 - 1e-6 && n.t < b * 2 + 2 - 1e-6);
+    expect(a.arp.length).toBe(bars * 16);
+    expect(new Set(a.arp.map((n: Note) => n.m % 12))).toEqual(new Set([0, 4, 7]));
+    for (const b of [0, 1, 2, 24, 26]) expect([inBar(a.drums, b).length, inBar(a.bass, b).length]).toEqual([0, 0]);
+    for (const b of [3, 27]) { const roll = inBar(a.drums, b); expect(roll.every((d) => d.kind === 'snare')).toBe(true); expect(roll.length).toBe(12); expect(roll[11].vel).toBeGreaterThan(roll[0].vel * 2); }
+    for (const b of [4, 23, 28, 39]) { expect(inBar(a.drums, b).filter((d) => d.kind === 'kick').length).toBeGreaterThan(2); expect(inBar(a.bass, b).length).toBe(1); }
+    expect(inBar(a.lead, 10).map((n) => n.m)).toEqual([72]);
+    expect(inBar(a.lead, 30).map((n) => n.m)).toEqual([72, 84]);
+    expect(a.drums.every((d: any, i: number) => !i || d.t >= a.drums[i - 1].t)).toBe(true);
+    const short = E.arrange({ ...src, dur: 20 }, { beat: true, bright: true, build: true });
+    expect(inBar(short.drums, 0).length).toBeGreaterThan(5); // 짧은 곡은 비우지 않는다
+    const midi: Uint8Array = E.toMidi(a, { lead: 'anthem', chord: 'glow', arp: 'pluck', bass: 'fmbass' });
+    expect([midi[11], String.fromCharCode(...midi).split('MTrk').length - 1]).toEqual([6, 6]);
+  });
   it('빠르기를 바꾸면 음표가 박에 맞게 옮겨지고 목소리도 음높이를 지키며 따라간다', () => {
     const grid = (bpm: number, sec: number) => Array.from({ length: Math.ceil((sec * bpm) / 60) + 2 }, (_, i) => (i * 60) / bpm - 0.1);
     const song = (bpm: number) => { const beats = grid(bpm, 12); return { dur: 12, bpm, beats, lead: beats.slice(1, 9).map((t) => ({ t, d: 30 / bpm, m: 69, vel: 1 })), chord: [], bass: [], drums: [{ t: beats[4], kind: 'kick', vel: 1 }] }; };

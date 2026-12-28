@@ -42,6 +42,6 @@ async function convert({ id, load: [l, r], inst, opt }) {
   score = build(opt);
   vocals = stems.vocals; voiceTempo = undefined;
   sendScore(id, opt);
-  for (const p of ['lead', 'chord', 'bass', 'drums', 'pump']) sendPart(id, p, inst[p]);
+  for (const p of ['lead', 'chord', 'arp', 'bass', 'drums', 'pump']) sendPart(id, p, inst[p]);
   postMessage({ type: 'done', id });
 }
