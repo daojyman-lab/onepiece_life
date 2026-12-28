@@ -64,6 +64,22 @@ describe('16비트 변환기', () => {
     expect(q.beats[0]).toBeLessThanOrEqual(0);
     for (const n of q.lead) expect(Math.min(...q.beats.map((b: number) => Math.abs(b - n.t)))).toBeLessThan(1e-6);
   });
+  it('하우스 편곡은 4박 킥을 깔고 화음을 썬다', () => {
+    const beats = Array.from({ length: 34 }, (_, i) => i * 0.5), hold = (m: number) => Array.from({ length: 8 }, (_, i) => ({ t: i * 2, d: 2, m, vel: 1 }));
+    // 원곡 스네어가 2·4박에 있다
+    const src = { dur: 16, bpm: 120, beats, lead: hold(72), chord: [...hold(60), ...hold(64)].sort((a, b) => a.t - b.t), bass: hold(36), drums: Array.from({ length: 16 }, (_, i) => ({ t: 0.5 + i, kind: 'snare', vel: 1 })) };
+    const a = E.arrange(src, { beat: true, chop: true }), of = (k: string) => a.drums.filter((d: any) => d.kind === k).map((d: any) => d.t);
+    expect(of('kick')).toEqual(beats.slice(0, 32));
+    expect(of('clap')).toEqual(src.drums.map((d) => d.t));
+    expect(a.chord.length).toBeGreaterThan(src.chord.length * 5);
+    for (const n of a.chord) { expect((n.t / 0.125) % 1).toBeCloseTo(0, 6); expect(n.d).toBeLessThan(0.25); }
+    expect([a.lead, a.bass]).toEqual([src.lead, src.bass]);
+    expect(E.arrange(src, { beat: false, chop: false })).toBe(src);
+    const p: Float32Array = E.render(a, 'pump');
+    expect(p[Math.round(4 * E.PUMP)]).toBeCloseTo(-1, 2);
+    expect(p[Math.round(4.45 * E.PUMP)]).toBeCloseTo(0, 2);
+    for (const kit of ['sfc', 'house']) { const y: Float32Array = E.render(a, 'drums', kit); expect(y.every((v) => Number.isFinite(v) && Math.abs(v) < 3)).toBe(true); }
+  });
   it('느리게 차오르는 악기도 같은 때에 들린다', () => {
     const rise = Object.keys(E.INSTRUMENTS).map((name) => {
       const y: Float32Array = E.render({ dur: 1, lead: [{ t: 0.3, d: 0.5, m: 60, vel: 1 }] }, 'lead', name), env: number[] = [];

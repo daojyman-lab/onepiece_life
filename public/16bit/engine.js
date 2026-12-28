@@ -315,9 +315,46 @@ async function transcribe(stems, pitch, progress = () => {}) {
   return { dur: mix.length / SR, ...findTempo(fluxes(active('drums') ? stems.drums : mix)), hasVoice, lead, chord, bass, drums: active('drums') ? findDrums(fluxes(stems.drums)) : [] };
 }
 
+/* ---------- 하우스 편곡 ----------
+   beat: 원곡 드럼 대신 4박 킥 비트를 깐다. chop: 길게 이어지는 화음을 16분음표 단위로 썰어 다시 친다. */
+function arrange(score, { beat, chop }) {
+  if (!beat && !chop) return score;
+  const { beats, dur } = score, count = beats.length - 1, at = x => toTime(beats, x);
+  // 마디의 첫 박: 스네어는 2·4박에, 베이스와 화음은 1박에 몰린다고 보고 네 후보 중 고른다
+  const vote = [0, 0, 0, 0], tally = (notes, w, shift) => { for (const n of notes) { const x = toBeat(beats, n.t), b = Math.round(x); if (Math.abs(x - b) < .13) for (const k of shift) vote[((b - k) % 4 + 4) % 4] += w * (n.d ? Math.min(1, n.d) : 1); } };
+  tally(score.drums.filter(d => d.kind === 'snare'), 1.5, [1, 3]); tally(score.bass, 1, [0]); tally(score.chord, .5, [0]);
+  const first = vote.indexOf(Math.max(...vote)), pos = b => ((b - first) % 4 + 4) % 4, barOf = b => Math.floor((b - first) / 4);
+  const out = { ...score };
+  if (chop) {
+    const PATTERNS = [[0, 3, 6, 8, 11, 14], [0, 3, 6, 10, 12, 14], [0, 3, 6, 8, 11, 14], [0, 3, 6, 8, 10, 12, 13, 14, 15]], stabs = [];
+    for (let b = 0; b < count; b++) for (let c = 0; c < 4; c++) {
+      const step = pos(b) * 4 + c, pat = PATTERNS[((barOf(b) % 4) + 4) % 4], i = pat.indexOf(step);
+      if (i < 0) continue;
+      const t = Math.max(0, at(b + c / 4)), len = Math.min(2, (pat[i + 1] ?? 16) - step), d = (at(b + (c + len) / 4) - t) * .8, mid = t + d * .4;
+      if (t >= dur - .05 || d < .03) continue;
+      for (const n of score.chord) { if (n.t > mid) break; if (n.t + n.d > mid) stabs.push({ t, d: Math.min(d, dur - t), m: n.m, vel: n.vel * (i ? .85 : 1) }); }
+    }
+    out.chord = stabs;
+  }
+  if (beat) {
+    const drums = [], sounding = new Uint8Array(count), hit = (x, kind, vel) => { const t = at(x); if (t > -.06 && t < dur - .05) drums.push({ t: Math.max(0, t), kind, vel }); };
+    for (const n of [...score.lead, ...score.chord, ...score.bass, ...score.drums]) for (let b = Math.max(0, Math.floor(toBeat(beats, n.t))); b < count && beats[b] < n.t + (n.d || .01); b++) sounding[b] = 1;
+    for (let b = 0; b < count; b++) {
+      if (!sounding[b] && !sounding[b - 1] && !sounding[b + 1]) continue; // 원곡이 쉬는 곳은 함께 쉰다
+      const p = pos(b), fill = ((barOf(b) % 8) + 8) % 8 === 7 && p === 3;
+      hit(b, 'kick', 1);
+      if (p % 2) hit(b, 'clap', 1);
+      for (let c = 0; c < 4; c++) { if (fill) hit(b + c / 4, 'snare', .55 + c * .15); else if (c === 2) hit(b + .5, 'open', .9); else hit(b + c / 4, 'hat', c ? .55 : .4); }
+    }
+    out.drums = drums;
+  }
+  return out;
+}
+
 /* ---------- MIDI 파일 ---------- */
-const PROGRAM = { flute: 73, trumpet: 56, oboe: 68, synth: 80, strings: 48, piano: 0, harp: 46, organ: 19, guitar: 24, slap: 36, finger: 33 };
-const DRUM_KEY = { kick: 36, snare: 38, hat: 42 };
+const PROGRAM = { flute: 73, trumpet: 56, oboe: 68, synth: 80, strings: 48, piano: 0, harp: 46, organ: 19, guitar: 24, slap: 36, finger: 33,
+  hpiano: 1, horgan: 17, saw: 81, pluck: 84, pulse: 80, bell: 98, fmbass: 38, organbass: 39 };
+const DRUM_KEY = { kick: 36, snare: 38, clap: 39, hat: 42, open: 46 };
 function toMidi(score, inst) {
   const PPQ = 480, tick = s => Math.max(0, Math.round(toBeat(score.beats, s) * PPQ)), be = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (8 * (n - 1 - i))) & 255);
   const vlq = v => { const o = [v & 127]; while (v >>= 7) o.unshift(v & 127 | 128); return o; };
@@ -385,6 +422,16 @@ const INSTRUMENTS = {
   guitar:  { amp: (h, t) => Math.abs(Math.sin(h * .66)) / h ** .9 * Math.exp(-t * h * 2.6), knock: .1, sec: .3, loop: 1, env: [.002, .45, 0, .1] },
   slap:    { amp: (h, t) => 1 / h ** .75 * Math.exp(-t * (h - 1) * 5), knock: .2, sec: .25, loop: 1, env: [.002, .45, .12, .05] },
   finger:  { amp: (h, t) => 1 / h ** 1.5 * Math.exp(-t * (h - 1) * 2), knock: .04, sec: .2, loop: 1, env: [.006, .7, .3, .06] },
+
+  // 레트로 하우스: 90년대 하우스의 건반·오르간과 톱니파 스탭을 합성으로 흉내 낸 소리. clean은 BRR 없이 밝게 재생한다.
+  hpiano:    { clean: 1, amp: (h, t) => 1 / h ** .85 * Math.exp(-t * h * .9) * (h % 5 === 0 ? .4 : 1), knock: .16, sec: .45, loop: 128, chorus: .22, env: [.002, .5, 0, .09] },
+  horgan:    { clean: 1, amp: (h, t) => ([0, 1, .55, .7, .12, 0, .3, 0, .22][h] || 0) * (h > 2 ? .35 + .65 * Math.exp(-t * 14) : 1), knock: .1, sec: .3, loop: 1, env: [.002, .2, .4, .05] },
+  saw:       { clean: 1, amp: (h, t) => 1 / h / (1 + (h / (5 + 26 * Math.exp(-t * 9))) ** 4), sec: .4, loop: 128, chorus: .7, env: [.003, .35, .5, .08] },
+  pluck:     { clean: 1, amp: (h, t) => (h % 2 ? 1 : .4) / h / (1 + (h / (2 + 22 * Math.exp(-t * 22))) ** 4), sec: .25, loop: 1, env: [.002, .2, 0, .12] },
+  pulse:     { clean: 1, amp: h => Math.abs(Math.sin(Math.PI * h * .25)) / h * Math.exp(-h / 30), sec: .02, loop: 1, env: [.003, .22, .55, .06], vib: .12 },
+  bell:      { clean: 1, amp: (h, t) => ({ 1: 1, 3: .12, 4: .55 * Math.exp(-t * 5), 7: .35 * Math.exp(-t * 10), 11: .18 * Math.exp(-t * 18) }[h] || 0), sec: .3, loop: 1, env: [.002, .4, 0, .3] },
+  fmbass:    { clean: 1, amp: (h, t) => (h === 1 ? 1 : (h % 2 ? .75 : .95) * Math.exp(-(h - 2) / (1.2 + 7 * Math.exp(-t * 13)))), knock: .06, sec: .3, loop: 1, env: [.002, .3, .4, .04] },
+  organbass: { clean: 1, amp: (h, t) => ([0, 1, .7, .35, .1, 0, .12][h] || 0) * (h > 2 ? .2 + .8 * Math.exp(-t * 18) : 1), knock: .12, sec: .25, loop: 1, env: [.002, .22, .3, .04] },
 };
 function makeNoise(seed) { return () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed | 0) / 2147483648; }; }
 const samples = new Map();
@@ -393,16 +440,17 @@ function sampleFor(name, m) {
   let s = samples.get(key);
   if (s) return s;
   const I = INSTRUMENTS[name], noise = makeNoise(0x51f15e5 + root);
-  let P = 128; // 한 주기의 샘플 수. 재생할 때 원래보다 빨라지지 않게 정해 앨리어싱을 막는다.
-  while (P > 16 && hz(root + 3) * P > OUT) P /= 2;
+  const limit = I.clean ? OUT * 2 : OUT;
+  let P = I.clean ? 256 : 128; // 한 주기의 샘플 수. 재생할 때 원래보다 빨라지지 않게 정해 앨리어싱을 막는다.
+  while (P > 16 && hz(root + 3) * P > limit) P /= 2;
   const rate = hz(root) * P, unit = Math.max(16, P), start = Math.ceil(I.sec * rate / unit) * unit, len = start + I.loop * P, x = new Float32Array(len);
-  const top = Math.min(P / 2 - 1, Math.floor(10000 / hz(root)), 48), sines = I.chorus ? [-1, 0, 1] : [0];
+  const top = Math.min(P / 2 - 1, Math.floor((I.clean ? 13000 : 10000) / hz(root)), I.clean ? 100 : 48), sines = I.chorus ? [-1, 0, 1] : [0];
   for (let h = 1; h <= Math.max(1, top); h++) sines.forEach(c => {
     const w = 2 * Math.PI * h / P * (1 + c / I.loop), spread = h * 2.4, ph = c < 0 ? spread : c > 0 ? Math.PI - spread : 0; // 좌우 위상의 합을 π로 두면 겹쳐도 음량이 출렁이지 않는다
     let a = 0, da = 0;
     for (let i = 0; i < len; i++) {
       if (i % 32 === 0) { a = I.amp(h, Math.min(i, start) / rate); da = i < start ? (I.amp(h, Math.min(i + 32, start) / rate) - a) / 32 : 0; }
-      x[i] += (c ? .5 : 1) * (a + da * (i % 32)) * Math.sin(w * i + ph);
+      x[i] += (c ? .5 * I.chorus : 1) * (a + da * (i % 32)) * Math.sin(w * i + ph);
     }
   });
   let peak = 0;
@@ -416,7 +464,7 @@ function sampleFor(name, m) {
     if (I.breath && i < start) x[i] += lp * (I.breath + .25 * Math.exp(-t / .03));
     x[i] *= .8;
   }
-  s = { data: brr(x), start, len, P };
+  s = { data: I.clean ? x : brr(x), start, len, P };
   samples.set(key, s);
   return s;
 }
@@ -451,7 +499,11 @@ function playNotes(notes, name, N) {
       if (i < a) e *= i / a;
       if (i > body) e *= (1 - (i - body) / (rel * OUT)) ** 2;
       const k = pos | 0, g = ((pos - k) * 256 | 0) * 4, at = j => data[j >= len ? j - loop : j];
-      out[begin + i] += (GAUSS[g] * (k ? data[k - 1] : 0) + GAUSS[g + 1] * data[k] + GAUSS[g + 2] * at(k + 1) + GAUSS[g + 3] * at(k + 2)) * e * n.vel;
+      const y0 = k ? data[k - 1] : 0, y1 = data[k], y2 = at(k + 1), y3 = at(k + 2);
+      let v;
+      if (I.clean) { const f = pos - k, c = (y2 - y0) / 2, q = y0 - 2.5 * y1 + 2 * y2 - .5 * y3, r = (y3 - y0) / 2 + 1.5 * (y1 - y2); v = ((r * f + q) * f + c) * f + y1; } // 에르미트 보간
+      else v = GAUSS[g] * y0 + GAUSS[g + 1] * y1 + GAUSS[g + 2] * y2 + GAUSS[g + 3] * y3;
+      out[begin + i] += v * e * n.vel;
       let d = inc;
       if (I.vib && i > 7000) { const t = i / OUT; d *= 1 + I.vib * .0578 * Math.min(1, (t - .22) / .3) * Math.sin(2 * Math.PI * 5.6 * t); }
       pos += d;
@@ -460,29 +512,57 @@ function playNotes(notes, name, N) {
   }
   return out;
 }
-let kit = null;
-function playDrums(hits, N) {
-  if (!kit) {
-    const RATE = 16000, noise = makeNoise(0x2f6e2b1);
-    const make = (sec, fn) => { const x = new Float32Array(Math.floor(sec * RATE / 16) * 16); for (let i = 0; i < x.length; i++) x[i] = fn(i / RATE) * Math.min(1, (x.length - i) / 100); return brr(x); };
-    let ph = 0, last = 0;
-    kit = {
-      kick: make(.26, t => { ph += (46 + 140 * Math.exp(-t / .022)) / RATE; return .8 * Math.sin(2 * Math.PI * ph) * Math.exp(-t / .09) + noise() * .2 * Math.exp(-t / .004); }),
-      snare: make(.22, t => Math.sin(2 * Math.PI * (185 + 60 * Math.exp(-t / .01)) * t) * .45 * Math.exp(-t / .045) + noise() * .5 * Math.exp(-t / .06)),
-      hat: make(.07, t => { const n = noise(), v = n - last; last = n; return v * .22 * Math.exp(-t / .016); }),
-    };
-  }
-  const out = new Float32Array(N);
-  for (const h of hits) { const y = kit[h.kind], b = Math.round(h.t * OUT); for (let i = 0; i < y.length * 2 - 2 && b + i < N; i++) { const k = i >> 1; out[b + i] += (i % 2 ? (y[k] + y[k + 1]) / 2 : y[k]) * h.vel; } }
+const kits = {};
+function sfcKit() {
+  const RATE = 16000, noise = makeNoise(0x2f6e2b1);
+  const make = (sec, fn) => { const x = new Float32Array(Math.floor(sec * RATE / 16) * 16); for (let i = 0; i < x.length; i++) x[i] = fn(i / RATE) * Math.min(1, (x.length - i) / 100); const c = brr(x); return Float32Array.from({ length: c.length * 2 - 2 }, (_, i) => i % 2 ? (c[i >> 1] + c[(i >> 1) + 1]) / 2 : c[i >> 1]); };
+  let ph = 0, last = 0;
+  const kit = {
+    kick: make(.26, t => { ph += (46 + 140 * Math.exp(-t / .022)) / RATE; return .8 * Math.sin(2 * Math.PI * ph) * Math.exp(-t / .09) + noise() * .2 * Math.exp(-t / .004); }),
+    snare: make(.22, t => Math.sin(2 * Math.PI * (185 + 60 * Math.exp(-t / .01)) * t) * .45 * Math.exp(-t / .045) + noise() * .5 * Math.exp(-t / .06)),
+    hat: make(.07, t => { const n = noise(), v = n - last; last = n; return v * .22 * Math.exp(-t / .016); }),
+    open: make(.2, t => { const n = noise(), v = n - last; last = n; return v * .2 * Math.exp(-t / .07); }),
+  };
+  kit.clap = kit.snare;
+  return kit;
+}
+function houseKit() { // 909 계열의 단단한 킥과 박수, 금속성 하이햇
+  const noise = makeNoise(0x3c6ef35), make = (sec, fn) => { const x = new Float32Array(Math.floor(sec * OUT)); for (let i = 0; i < x.length; i++) x[i] = fn(i / OUT) * Math.min(1, (x.length - i) / 200); return x; };
+  let ph = 0;
+  const band = (f, q) => { let lo = 0, bp = 0; const c = 2 * Math.sin(Math.PI * f / OUT); return x => { lo += c * bp; const hi = x - lo - q * bp; bp += c * hi; return [bp, hi]; }; };
+  const clapF = band(1250, .55), snF = band(2200, .9), metal = [2050, 3070, 4140, 5410, 6350, 8210], phase = metal.map(() => 0);
+  const hatF = band(5000, .8), cymbal = () => { let v = 0; metal.forEach((f, i) => { phase[i] = (phase[i] + f / OUT) % 1; v += phase[i] < .5 ? .1 : -.1; }); return hatF(v + noise() * .45)[1]; };
+  return {
+    kick: make(.36, t => { ph += (49 + 60 * Math.exp(-t / .045) + 210 * Math.exp(-t / .009)) / OUT; return .85 * Math.tanh(2.4 * Math.sin(2 * Math.PI * ph) * Math.exp(-t / .16)) + noise() * .25 * Math.exp(-t / .002); }),
+    clap: make(.3, t => { const burst = [0, .011, .022].reduce((a, o) => a + (t >= o ? Math.exp(-(t - o) / .004) : 0), 0) + (t >= .03 ? .8 * Math.exp(-(t - .03) / .07) : 0); return clapF(noise() * burst)[0] * .75; }),
+    snare: make(.2, t => Math.sin(2 * Math.PI * (190 + 90 * Math.exp(-t / .012)) * t) * .5 * Math.exp(-t / .05) + snF(noise())[1] * .3 * Math.exp(-t / .06)),
+    hat: make(.06, t => cymbal() * .26 * Math.exp(-t / .013)),
+    open: make(.24, t => cymbal() * .2 * Math.exp(-t / .075)),
+  };
+}
+function playDrums(hits, name, N) {
+  const kit = kits[name] ||= name === 'house' ? houseKit() : sfcKit(), out = new Float32Array(N);
+  for (const h of hits) { const y = kit[h.kind], b = Math.round(h.t * OUT); for (let i = 0; i < y.length && b + i < N; i++) out[b + i] += y[i] * h.vel; }
   return out;
+}
+// 사이드체인 펌핑 곡선(0 = 그대로, -1 = 무음). 킥마다 다른 소리를 눌렀다가 되살린다.
+const PUMP = 8000;
+function pumpCurve(score) {
+  const y = new Float32Array(Math.ceil(score.dur * PUMP)), len = Math.round(clamp(45 / score.bpm, .2, .4) * PUMP);
+  for (const h of score.drums) if (h.kind === 'kick') {
+    const b = Math.round(h.t * PUMP);
+    for (let i = -24; i < len; i++) if (b + i >= 0 && b + i < y.length) y[b + i] = Math.min(y[b + i], -h.vel * (i < 0 ? 1 + i / 24 : (1 - i / len) ** 1.6));
+  }
+  return y;
 }
 const LEVEL = { lead: .16, chord: .11, bass: .16, drums: .15 };
 function render(score, part, instrument) {
-  const N = Math.ceil(score.dur * OUT), y = part === 'drums' ? playDrums(score.drums, N) : playNotes(score[part], instrument, N);
+  if (part === 'pump') return pumpCurve(score);
+  const N = Math.ceil(score.dur * OUT), y = part === 'drums' ? playDrums(score.drums, instrument, N) : playNotes(score[part], instrument, N);
   let s = 0, n = 0; // 울리는 구간의 평균 음량을 파트별 기준에 맞춘다
   for (const v of y) if (Math.abs(v) > .005) { s += v * v; n++; }
   if (n) { const g = LEVEL[part] / Math.sqrt(s / n); for (let i = 0; i < N; i++) y[i] *= g; }
   return y;
 }
 
-globalThis.Engine = { OUT, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, toMidi, brr, render };
+globalThis.Engine = { OUT, PUMP, IN, SR, HOP, FPS, KEYS, KEY0, T, F, INSTRUMENTS, hz, separate, transcribe, monophonic, polyphonic, quantize, arrange, toMidi, brr, render };
