@@ -35,6 +35,10 @@ Cainos 두 팩은 무료·상업 게임에 사용 및 수정 가능하며 에셋
 
 [SuperTux 0.5.1 안내](https://github.com/SuperTux/supertux/blob/v0.5.1/README.md) · [GNU GPL v3 전문](https://github.com/SuperTux/supertux/blob/v0.5.1/LICENSE.txt) · 원본 PNG 및 출처는 위의 공식 데이터 링크에서 확인할 수 있다. 게임 소스의 `art/sea/LICENSE.txt`를 빌드할 때 이 문서 뒤에 첨부한다.
 
+### 전투 대기 모션
+
+`idle/`의 210개 시트는 프로젝트의 `art/idle`과 `tools/sync-battle-idle.mjs`에서 생성했다. 주인공 32종, 동료 100명, 장별 보스 20명, 강적과 이름 있는 호위 33명, 일반 적과 지원병 25종으로 구성한다. 이름 있는 인물은 사용자가 제공한 캐릭터 시트 및 근해의 주인과 히그마의 참고 그림을 바탕으로 만들었다. 일반 적과 동료는 코드로 그렸다. 한 칸은 64×72이며 초당 8장씩 16프레임을 반복한다.
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 
