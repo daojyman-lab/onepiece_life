@@ -12,7 +12,7 @@
 - [Pixel Art Top Down Basic](https://cainos.itch.io/pixel-art-top-down-basic) · Cainos · v1.2.3. 해안의 나무·석상에 사용한다.
 - [Pixel Art Icon Pack RPG](https://cainos.itch.io/pixel-art-icon-pack-rpg) · Cainos. 이전 시험판에 사용했다.
 - game/art/icons · 항해와 상점, 보상, 장비용 22종을 DOT32 격자에 직접 그렸다. 저장소 루트에서 `node art/pixelcore/icons32.mjs`로 다시 생성한다.
-- game/art/fruits · 열매 수첩의 32×32 아이콘 10개는 프로젝트의 art/pixelcore/fruits/trial.mjs에 정의된 도안이다. PNG 인코딩에는 Pixelcore의 코덱을 사용했다. 코덱 라이선스는 MIT이며 저작권 표기는 Copyright (c) 2026 Shikhar이다.
+- game/art/fruits · 현행 열매 24종은 src/assets/fruits에서 fruit_catalog.gd와 ID가 같은 32×32 아이콘을 사용한다. 예전 저장의 열매 10종은 art/pixelcore/fruits/trial.mjs에 정의한 그림을 유지한다. PNG 인코딩에는 Pixelcore의 코덱을 사용했다. 코덱 라이선스는 MIT이며 저작권 표기는 Copyright (c) 2026 Shikhar이다.
 
 Cainos 두 팩은 무료·상업 게임에 사용 및 수정 가능하며 에셋 재판매와 재배포는 금지된다. 공개 소스나 별도 에셋 묶음으로 Cainos 원본을 배포하지 않는다. 게임 그래픽은 최근접 필터로 렌더링한다. 항해는 기존 세로 지도, 전투는 측면 시점을 유지한다.
 
@@ -21,7 +21,7 @@ Cainos 두 팩은 무료·상업 게임에 사용 및 수정 가능하며 에셋
 
 ## 전투 대기 자세와 해상 전경
 
-- `guard/captain.png`는 2장부터 사용하는 15세 선장이다. 887×887 원본을 초상화 제작기의 `이미지 → 픽셀`로 불러와 128×128 격자와 원본에서 뽑은 24색으로 변환했다. [원본과 변환 과정](../../art/pixelcore/guard-filter/README.md)
+- 선장과 동료는 전투와 선술집, 해적단 관리, 재회 화면에서 같은 `idle/` 시트를 쓴다. 선장은 1장의 `child`에서 2장의 `sail` 또는 성향별 자세로 바뀐다. 이전 시험판의 `guard/captain.png`는 [원본과 변환 과정](../../art/pixelcore/guard-filter/README.md)을 위해 보존한다.
 
 ### 항해록 장별 배경
 
@@ -729,3 +729,4 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
+
