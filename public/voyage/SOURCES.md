@@ -1,5 +1,7 @@
 # 항해록 그래픽 기준
 
+`skills/`는 사용자 제공 도감과 기존 인물 코드에서 그린 210종의 기술 동작이다. 각 시트는 128×96 크기의 준비·발동·타격·복귀 12장으로 구성된다. `skillfx/`의 30종은 무기 끝, 타격 위치와 효과 범위에 맞춰 별도로 그린다. 두 레이어와 장비 좌표는 `node tools/sync-skills.mjs`로 다시 만든다.
+
 - game/art/dot32 · 새로 그린 사이드뷰 32×32 투명 PNG 162개. 저장소 루트에서 node art/pixelcore/render32.mjs 실행. 소스와 1·3·4배 시트는 art/pixelcore에 있다. 열매와 같은 Pixelcore PNG 코덱을 사용한다.
 
 - game/art/dot64/*.png · 사용자 제공 자료 중 다섯 번째 이미지의 비례와 복장을 기준으로 한 64×64 인물 13종이다. 강적 8명, 보스 3명, 적 동료 2명에게 연결된다. game/cast64.gd의 그림 범위와 얼굴 영역을 함께 사용한다. 전체 도감 36종과 재생성 방법은 [인물 도감](../../art/pixelcore/cast64/README.md)에 있다. game/art/dot32/canon-*.png는 이전 버전의 예비 그림이다.
