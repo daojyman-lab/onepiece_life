@@ -4,9 +4,16 @@
 
 동료 100명의 원화와 생성에 사용한 문구는 `art/portrait-drafts/crew/characters/`에 있다. 이미지 생성 도구로 종족과 나이, 성격, 체격이 다른 인물을 그렸다. `art/idle/crew-designs.json`에 동료 번호별로 배정한 원화 칸과 외형을 저장했다. 영입과 명단에는 정사각형 시트를, 전투 지원 버튼에는 전투용 시트를 사용한다. 동료 번호 순서대로 52번 칸부터 151번 칸까지 대응한다.
 
+동물형에서 인간으로 바뀐 19명과 외형을 바꾼 기존 동료 7명은 `humanCell`로 초상화를 고른다. 0~27번은 `crew-human-1.png`부터 `crew-human-4.png`까지의 원화를 쓴다. 교체된 1, 6, 14, 17, 23, 26번은 비워 뒀다. 28~31번은 `crew-retouch.png`의 미즈토라, 라로벨, 노보루모리, 테츠오자와 순이다. 같은 폴더의 텍스트 파일에 원화별 생성 문구가 있다.
+
+동료 18명의 수정 원화는 `crew-review-1.png`와 `crew-review-2.png`에 있다. 같은 이름의 `.txt`에 생성 문구를 기록했다. `art/portrait-drafts/crew/portrait-review.mjs`에서 동료 번호별로 이 원화를 우선 적용하고 축소한 초상화의 눈을 보정한다. `art/idle/crew-portrait-marks.mjs`는 같은 번호를 사용해 동작별 머리에 얼굴과 장신구를 그린다.
+
 `node tools/sync-crew-appearance.mjs`로 동료의 대기와 전투 동작을 갱신한다. 아래 초상화 제작 명령은 영입 정보와 전투 표시 크기가 담긴 `crew_appearance.gd`도 갱신한다.
 
-사용자가 제공한 캐릭터 도감과 참고 그림, 기존 주인공의 성장 단계별 도트를 바탕으로 이미지 생성 도구로 원화를 만들었다. `art/portrait-drafts/wanted/`의 보스 6명과 `art/portrait-drafts/live/masters/`의 보스 14명, 주인공 32종을 인물별로 최대 16색으로 줄이고 디더링했다.
+사용자가 제공한 캐릭터 도감과 참고 그림, 기존 전투 도트를 바탕으로 이미지 생성 도구로 초상화 원화를 만들었다. 보스 6명은 `art/portrait-drafts/wanted/`의 `poster`, `square`, `battle`에 있는 첫 시안의 크기별 원본을 사용한다. 나머지 보스 14명의 원화는 `art/portrait-drafts/live/masters/`의 `east.png`, `grand.png`, `emperors.png`에 있다.
+같은 폴더의 `captain-long-1.png`부터 `captain-long-5.png`까지는 긴 머리 여성 주인공의 유년기, 출항과 10개 계열의 3단계 성장 모습이다. 같은 이름의 텍스트 파일에 생성 문구가 있다. `captain-first.png`는 인물 디자인 참고용이다.
+
+초상화는 인물별로 최대 16색으로 줄이고 디더링했다. 작은 원형 화면에 맞춘 주인공 구도는 `art/portrait-drafts/live/framing.mjs`에 있다. 전투 동작 시트는 기존 것을 그대로 사용한다.
 
 `node art/portrait-drafts/live/build.mjs --manifest`로 수배서 192×128, 명단 64×64, 전투와 항해 상단 46×46 시트와 `portrait_index.gd`, 배포용 해시를 갱신한다. 변신 중에는 해당 형태의 전투 그림을 사용한다.
 
@@ -79,6 +86,10 @@ Cainos 두 팩은 무료·상업 게임에 사용 및 수정 가능하며 에셋
 ### 전투 방어와 쓰러짐
 
 `defense/`의 234개 시트는 같은 전투 인물 자료를 바탕으로 `art/idle/defense-*.mjs`와 `tools/sync-defense.mjs`에서 생성했다. 128×96 한 칸을 기준으로 처음 6장은 방어, 나머지 8장은 무릎이 꺾이거나 수면 아래로 가라앉는 동작이다. 장비는 인물별 손의 위치와 각도를 따라가며, 쓰러진 뒤에는 마지막 자세를 유지한다.
+
+### 이야기 삽화
+
+`portraits/scene-*.png`는 탄생부터 노년까지 이어지는 장면 74점이다. 기존 22점에 2~5장 항로 16점, 사건 20점, 보스 등장 16점을 추가했다. 보스는 제공받은 캐릭터 도감을 참고했다. `art/cutscenes/masters/`에 이미지 생성 원화와 프롬프트를 함께 보관했다. `node art/cutscenes/build.mjs --manifest`로 원화를 장면별로 자르고 각 장면을 40색으로 줄인다. 동료 초상화와 같은 디더링을 적용한 뒤 360×100 크기로 저장한다. 대사와 선택지는 게임에서 따로 표시한다.
 
 ### 전투 이동과 회피
 
